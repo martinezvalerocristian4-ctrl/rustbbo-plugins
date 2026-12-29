@@ -1,12 +1,12 @@
 [package]
-name = "carpetas-amigos"
+name = "friend-folders"
 version = "2.0.0"
 edition = "2024"
 authors = ["CristianMini"]
 publish = false
 
 [package.metadata.plugin]
-icon = "carpetas.png"
+icon = "folders.png"
 category = "people"
 name = { en = "Friend folders", es = "Carpetas de amigos" }
 description = { en = "Keeps the friends of the bottom bar in folders that open and close", es = "Guarda los amigos de la barra de abajo en carpetas que se abren y se cierran" }
@@ -21,7 +21,7 @@ Puts the friends of the bottom bar in folders, so that you find who you look for
 - Drag the folders in the window to change their order
 - The folder Others takes by itself the friends without one, if you turn it on
 
-Open the window with its icon in the bottom bar or with :carpetas."""
+Open the window with its icon in the bottom bar or with :folders."""
 es = """
 Pone los amigos de la barra de abajo en carpetas, para encontrar a quien buscas.
 

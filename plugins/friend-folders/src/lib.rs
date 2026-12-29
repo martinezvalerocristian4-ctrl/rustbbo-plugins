@@ -1,300 +1,304 @@
-mod ficha;
-mod interfaz;
-mod modelo;
+mod model;
+mod strip;
+mod window;
 
 use plugins::prelude::*;
 
-use self::ficha::{Toque, dibuja_ficha};
-use self::interfaz::{Interfaz, imagen};
-use self::modelo::{Amigo, Fila, Icono, Pulsado, Vista};
+use self::model::{Contents, Edit, FolderIcon, FolderRow, FriendRow};
+use self::strip::{StripTouch, draw_strip};
+use self::window::{FolderWindow, picture_of};
 
-const LARGO: usize = 40;
-const MAXIMO: usize = 50;
-const MORADO: Color = Color::rgb(0x8E, 0x5B, 0xC0);
-const GRIS: Color = Color::rgb(0x8A, 0x8A, 0x92);
+const LONGEST_NAME: usize = 40;
+const MOST_FOLDERS: usize = 50;
+const PURPLE: Color = Color::rgb(0x8E, 0x5B, 0xC0);
+const GREY: Color = Color::rgb(0x8A, 0x8A, 0x92);
 
 #[saved]
-struct Carpeta {
+struct Folder {
     id: u32,
-    nombre: String,
-    #[default(GRIS)]
+    name: String,
+    #[default(GREY)]
     color: Color,
-    icono: Icono,
-    amigos: Vec<i32>,
-    abierta: bool,
-    es_otros: bool,
+    icon: FolderIcon,
+    friends: Vec<i32>,
+    is_open: bool,
+    is_others: bool,
 }
 
 #[plugin]
-struct Carpetas {
-    carpetas: Vec<Carpeta>,
-    nombre_nuevas: String,
-    #[default(MORADO)]
-    color_nuevas: Color,
-    icono_nuevas: Icono,
-    cerrar_demas: bool,
+struct FriendFolders {
+    folders: Vec<Folder>,
+    default_name: String,
+    #[default(PURPLE)]
+    default_color: Color,
+    default_icon: FolderIcon,
+    close_others: bool,
     #[skip]
-    elegida: Option<u32>,
+    selected: Option<u32>,
     #[skip]
-    eligiendo: Option<Friend>,
+    choosing: Option<Friend>,
     #[skip]
-    interfaz: Interfaz,
+    window: FolderWindow,
 }
 
 #[events]
-impl Events for Carpetas {
+impl Events for FriendFolders {
     fn settings_changed(&mut self) {
-        FriendBar.arrange(|barra| self.ordena(barra));
+        FriendBar.arrange(|bar| self.arrange(bar));
     }
 
-    fn friend_bar_clicked(&mut self, clic: &FriendBarClick) {
-        self.alterna(clic.tab);
+    fn friend_bar_clicked(&mut self, click: &FriendBarClick) {
+        self.toggle(click.tab);
     }
 }
 
-impl Carpetas {
-    fn ordena(&self, barra: &mut BarPlan) {
-        for carpeta in &self.carpetas {
-            let pestana = barra
-                .tab(carpeta.id, &carpeta.nombre)
-                .color(carpeta.color)
-                .icon(imagen(carpeta.icono).0);
-            let pestana = pestana.holding(&carpeta.amigos).open(carpeta.abierta);
-            if carpeta.es_otros {
-                pestana.holding_the_rest();
+impl FriendFolders {
+    fn arrange(&self, bar: &mut BarPlan) {
+        for folder in &self.folders {
+            let tab = bar
+                .tab(folder.id, &folder.name)
+                .color(folder.color)
+                .icon(picture_of(folder.icon).0);
+            let tab = tab.holding(&folder.friends).open(folder.is_open);
+            if folder.is_others {
+                tab.holding_the_rest();
             }
         }
     }
 
-    fn una(&mut self, id: u32) -> Option<&mut Carpeta> {
-        self.carpetas.iter_mut().find(|carpeta| carpeta.id == id)
+    fn folder_mut(&mut self, id: u32) -> Option<&mut Folder> {
+        self.folders.iter_mut().find(|folder| folder.id == id)
     }
 
-    fn crea(&mut self, nombre: String, color: Color, es_otros: bool) -> Option<u32> {
-        if self.carpetas.len() >= MAXIMO {
+    fn create(&mut self, name: String, color: Color, is_others: bool) -> Option<u32> {
+        if self.folders.len() >= MOST_FOLDERS {
             return None;
         }
         let id = self
-            .carpetas
+            .folders
             .iter()
-            .map(|carpeta| carpeta.id)
+            .map(|folder| folder.id)
             .max()
             .unwrap_or_default()
             + 1;
-        let icono = if es_otros {
-            Icono::Carpeta
+        let icon = if is_others {
+            FolderIcon::Folder
         } else {
-            self.icono_nuevas
+            self.default_icon
         };
-        self.carpetas.push(Carpeta {
+        self.folders.push(Folder {
             id,
-            nombre,
+            name,
             color,
-            icono,
-            amigos: Vec::new(),
-            abierta: false,
-            es_otros,
+            icon,
+            friends: Vec::new(),
+            is_open: false,
+            is_others,
         });
         Some(id)
     }
 
-    fn nombre_nueva(&self) -> String {
-        if self.nombre_nuevas.trim().is_empty() {
+    fn new_name(&self) -> String {
+        if self.default_name.trim().is_empty() {
             Hotel.translate("New folder")
         } else {
-            self.nombre_nuevas.clone()
+            self.default_name.clone()
         }
     }
 
-    fn mueve(&mut self, id: u32, a: u32) {
-        let sitio = |id: u32| self.carpetas.iter().position(|carpeta| carpeta.id == id);
-        if let (Some(desde), Some(hasta)) = (sitio(id), sitio(a)) {
-            let carpeta = self.carpetas.remove(desde);
-            self.carpetas.insert(hasta, carpeta);
+    fn move_to(&mut self, id: u32, target: u32) {
+        let place = |id: u32| self.folders.iter().position(|folder| folder.id == id);
+        if let (Some(from), Some(to)) = (place(id), place(target)) {
+            let folder = self.folders.remove(from);
+            self.folders.insert(to, folder);
         }
     }
 
-    fn saca(&mut self, amigo: i32) {
-        self.carpetas
+    fn take_out(&mut self, friend: i32) {
+        self.folders
             .iter_mut()
-            .for_each(|carpeta| carpeta.amigos.retain(|&otro| otro != amigo));
+            .for_each(|folder| folder.friends.retain(|&other| other != friend));
     }
 
-    fn mete(&mut self, amigo: i32, id: u32) {
-        self.saca(amigo);
-        if let Some(carpeta) = self.una(id).filter(|carpeta| !carpeta.es_otros) {
-            carpeta.amigos.push(amigo);
+    fn put_in(&mut self, friend: i32, id: u32) {
+        self.take_out(friend);
+        if let Some(folder) = self.folder_mut(id).filter(|folder| !folder.is_others) {
+            folder.friends.push(friend);
         }
     }
 
-    fn fila(carpeta: &Carpeta, conectados: usize) -> Fila {
-        Fila {
-            id: carpeta.id,
-            nombre: carpeta.nombre.clone(),
-            color: carpeta.color,
-            icono: carpeta.icono,
-            conectados,
-            es_otros: carpeta.es_otros,
+    fn row(folder: &Folder, online: usize) -> FolderRow {
+        FolderRow {
+            id: folder.id,
+            name: folder.name.clone(),
+            color: folder.color,
+            icon: folder.icon,
+            online,
+            is_others: folder.is_others,
         }
     }
 
-    fn alterna(&mut self, id: u32) {
-        let abierta = self.una(id).is_some_and(|carpeta| !carpeta.abierta);
-        for carpeta in &mut self.carpetas {
-            if carpeta.id == id {
-                carpeta.abierta = abierta;
-            } else if abierta && self.cerrar_demas {
-                carpeta.abierta = false;
+    fn toggle(&mut self, id: u32) {
+        let is_open = self.folder_mut(id).is_some_and(|folder| !folder.is_open);
+        for folder in &mut self.folders {
+            if folder.id == id {
+                folder.is_open = is_open;
+            } else if is_open && self.close_others {
+                folder.is_open = false;
             }
         }
     }
 
-    fn elige(&mut self, id: u32) {
-        self.elegida = (self.elegida != Some(id)).then_some(id);
+    fn select(&mut self, id: u32) {
+        self.selected = (self.selected != Some(id)).then_some(id);
     }
 
-    fn hace(&mut self, pulsado: Pulsado) {
-        match pulsado {
-            Pulsado::Elegir(id) => self.elige(id),
-            Pulsado::Nueva => {
-                if let Some(id) = self.crea(self.nombre_nueva(), self.color_nuevas, false) {
-                    self.elegida = Some(id);
+    fn apply(&mut self, edit: Edit) {
+        match edit {
+            Edit::Select(id) => self.select(id),
+            Edit::Create => {
+                if let Some(id) = self.create(self.new_name(), self.default_color, false) {
+                    self.selected = Some(id);
                 }
             }
-            Pulsado::Borrar(id) => self.carpetas.retain(|carpeta| carpeta.id != id),
-            Pulsado::Mover { carpeta, a } => self.mueve(carpeta, a),
-            Pulsado::Nombre(id, nombre) => {
-                if let Some(carpeta) = self.una(id) {
-                    carpeta.nombre = nombre.chars().take(LARGO).collect();
+            Edit::Delete(id) => self.folders.retain(|folder| folder.id != id),
+            Edit::Move { folder, to } => self.move_to(folder, to),
+            Edit::Name(id, name) => {
+                if let Some(folder) = self.folder_mut(id) {
+                    folder.name = name.chars().take(LONGEST_NAME).collect();
                 }
             }
-            Pulsado::Color(id, color) => {
-                if let Some(carpeta) = self.una(id) {
-                    carpeta.color = color;
+            Edit::Color(id, color) => {
+                if let Some(folder) = self.folder_mut(id) {
+                    folder.color = color;
                 }
             }
-            Pulsado::Icono(id, icono) => {
-                if let Some(carpeta) = self.una(id) {
-                    carpeta.icono = icono;
+            Edit::Icon(id, icon) => {
+                if let Some(folder) = self.folder_mut(id) {
+                    folder.icon = icon;
                 }
             }
-            Pulsado::Meter { amigo, carpeta } => self.mete(amigo, carpeta),
-            Pulsado::Sacar(amigo) => self.saca(amigo),
-            Pulsado::NombreNuevas(nombre) => {
-                self.nombre_nuevas = nombre.chars().take(LARGO).collect()
+            Edit::PutIn { friend, folder } => self.put_in(friend, folder),
+            Edit::TakeOut(friend) => self.take_out(friend),
+            Edit::DefaultName(name) => {
+                self.default_name = name.chars().take(LONGEST_NAME).collect()
             }
-            Pulsado::ColorNuevas(color) => self.color_nuevas = color,
-            Pulsado::IconoNuevas(icono) => self.icono_nuevas = icono,
-            Pulsado::UsarOtros(usar) => {
-                self.carpetas.retain(|carpeta| !carpeta.es_otros);
-                if usar {
-                    self.crea(Hotel.translate("Others"), GRIS, true);
+            Edit::DefaultColor(color) => self.default_color = color,
+            Edit::DefaultIcon(icon) => self.default_icon = icon,
+            Edit::UseOthers(use_others) => {
+                self.folders.retain(|folder| !folder.is_others);
+                if use_others {
+                    self.create(Hotel.translate("Others"), GREY, true);
                 }
             }
-            Pulsado::CerrarDemas(cerrar) => {
-                self.cerrar_demas = cerrar;
-                if cerrar {
-                    let primera = self.carpetas.iter().position(|carpeta| carpeta.abierta);
-                    for (en, carpeta) in self.carpetas.iter_mut().enumerate() {
-                        carpeta.abierta = Some(en) == primera;
+            Edit::CloseOthers(close) => {
+                self.close_others = close;
+                if close {
+                    let first = self.folders.iter().position(|folder| folder.is_open);
+                    for (at, folder) in self.folders.iter_mut().enumerate() {
+                        folder.is_open = Some(at) == first;
                     }
                 }
             }
         }
     }
 
-    fn de(&self, amigo: i32) -> Option<&Carpeta> {
-        let suya = self
-            .carpetas
+    fn folder_of(&self, friend: i32) -> Option<&Folder> {
+        let current = self
+            .folders
             .iter()
-            .find(|carpeta| carpeta.amigos.contains(&amigo));
-        suya.or_else(|| self.carpetas.iter().find(|carpeta| carpeta.es_otros))
+            .find(|folder| folder.friends.contains(&friend));
+        current.or_else(|| self.folders.iter().find(|folder| folder.is_others))
     }
 
-    fn amigo(&self, amigo: Friend) -> Amigo {
-        let suya = self.de(amigo.id).filter(|carpeta| !carpeta.es_otros);
-        Amigo {
-            id: amigo.id,
-            nombre: amigo.name,
-            figura: amigo.look.figure,
-            carpeta: suya.map(|carpeta| carpeta.id),
+    fn friend(&self, friend: Friend) -> FriendRow {
+        let current = self.folder_of(friend.id).filter(|folder| !folder.is_others);
+        FriendRow {
+            id: friend.id,
+            name: friend.name,
+            figure: friend.look.figure,
+            folder: current.map(|folder| folder.id),
         }
     }
 
-    fn vista(&self) -> Vista {
-        let elegida = self
-            .elegida
-            .filter(|id| self.carpetas.iter().any(|carpeta| carpeta.id == *id));
-        let mut todos = Friends.all();
-        todos.sort_by_key(|amigo| !amigo.is_online);
-        let conectados = |id| {
-            todos
+    fn contents(&self) -> Contents {
+        let selected = self
+            .selected
+            .filter(|id| self.folders.iter().any(|folder| folder.id == *id));
+        let mut everyone = Friends.all();
+        everyone.sort_by_key(|friend| !friend.is_online);
+        let online = |id| {
+            everyone
                 .iter()
-                .filter(|amigo| {
-                    amigo.is_online && self.de(amigo.id).is_some_and(|carpeta| carpeta.id == id)
+                .filter(|friend| {
+                    friend.is_online
+                        && self
+                            .folder_of(friend.id)
+                            .is_some_and(|folder| folder.id == id)
                 })
                 .count()
         };
-        let carpetas = self
-            .carpetas
+        let folders = self
+            .folders
             .iter()
-            .map(|carpeta| Self::fila(carpeta, conectados(carpeta.id)));
-        let carpetas = carpetas.collect();
-        let amigos = todos.into_iter().map(|amigo| self.amigo(amigo));
-        Vista {
-            carpetas,
-            elegida,
-            amigos: amigos.collect(),
-            nombre_nuevas: self.nombre_nuevas.clone(),
-            color_nuevas: self.color_nuevas,
-            icono_nuevas: self.icono_nuevas,
-            usar_otros: self.carpetas.iter().any(|carpeta| carpeta.es_otros),
-            cerrar_demas: self.cerrar_demas,
+            .map(|folder| Self::row(folder, online(folder.id)));
+        let folders = folders.collect();
+        let friends = everyone.into_iter().map(|friend| self.friend(friend));
+        Contents {
+            folders,
+            selected,
+            friends: friends.collect(),
+            default_name: self.default_name.clone(),
+            default_color: self.default_color,
+            default_icon: self.default_icon,
+            use_others: self.folders.iter().any(|folder| folder.is_others),
+            close_others: self.close_others,
         }
     }
 }
 
 #[actions]
-impl Carpetas {
+impl FriendFolders {
     /// Creates and changes the folders of your friends.
     #[window("Friend folders", width = 520, height = 690, resizable = true)]
-    #[toolbar("carpetas.png", "Friend folders")]
+    #[toolbar("folders.png", "Friend folders")]
+    #[command("folders")]
     #[command("carpetas")]
     fn panel(&mut self, ui: &mut Ui) {
-        let vista = self.vista();
-        if let Some(pulsado) = self.interfaz.dibujar(ui, &vista) {
-            self.hace(pulsado);
+        let contents = self.contents();
+        if let Some(edit) = self.window.draw(ui, &contents) {
+            self.apply(edit);
         }
     }
 
-    #[menu(Menu::Friend, "Put in a folder", icon = "ico_meter.png")]
-    fn elegir(&mut self, amigo: Friend) {
-        self.eligiendo = Some(amigo).filter(|amigo| {
-            self.eligiendo
+    #[menu(Menu::Friend, "Put in a folder", icon = "put_in_folder.png")]
+    fn choose(&mut self, friend: Friend) {
+        self.choosing = Some(friend).filter(|friend| {
+            self.choosing
                 .as_ref()
-                .is_none_or(|otro| otro.id != amigo.id)
+                .is_none_or(|other| other.id != friend.id)
         });
     }
 
-    #[panel(Panel::Bottom, "Put in a folder", if self.eligiendo.is_some())]
-    fn ficha(&mut self, ui: &mut Ui) {
-        let Some(amigo) = self.eligiendo.clone() else {
+    #[panel(Panel::Bottom, "Put in a folder", if self.choosing.is_some())]
+    fn strip(&mut self, ui: &mut Ui) {
+        let Some(friend) = self.choosing.clone() else {
             return;
         };
-        let destinos: Vec<_> = self
-            .carpetas
+        let targets: Vec<_> = self
+            .folders
             .iter()
-            .filter(|carpeta| !carpeta.es_otros)
-            .map(|carpeta| Self::fila(carpeta, 0))
+            .filter(|folder| !folder.is_others)
+            .map(|folder| Self::row(folder, 0))
             .collect();
-        match dibuja_ficha(ui, &self.amigo(amigo), &destinos) {
-            Some(Toque::Hace(pulsado)) => {
-                if pulsado != Pulsado::Nueva {
-                    self.eligiendo = None;
+        match draw_strip(ui, &self.friend(friend), &targets) {
+            Some(StripTouch::Makes(edit)) => {
+                if edit != Edit::Create {
+                    self.choosing = None;
                 }
-                self.hace(pulsado);
+                self.apply(edit);
             }
-            Some(Toque::Cierra) => self.eligiendo = None,
+            Some(StripTouch::Closes) => self.choosing = None,
             None => {}
         }
     }
