@@ -111,29 +111,33 @@ fn la_barra_abre_y_cierra_con_un_clic() {
 fn el_boton_del_amigo_lo_mete_y_lo_saca() {
     let mut client = Client::with(con(&["Wired", "Tradeo"]));
     let alma = client.has_friend("Alma");
-    client.choose("Put in a folder", &alma);
-    client.open(Carpetas::ELEGIR).click("Tradeo");
-    assert_eq!(client.plugin().carpetas[1].amigos, [alma.id]);
-    client.open(Carpetas::ELEGIR).click("Wired");
-    assert_eq!(
-        client
-            .plugin()
-            .carpetas
-            .iter()
-            .map(|c| c.amigos.len())
-            .collect::<Vec<_>>(),
-        [1, 0]
-    );
-    client.open(Carpetas::ELEGIR).click("Wired");
-    assert!(client.plugin().carpetas.iter().all(|c| c.amigos.is_empty()));
+    for (pulsada, quedan) in [(2, [0, 1]), (1, [1, 0]), (1, [0, 0])] {
+        client.choose("Put in a folder", &alma);
+        client.open(Carpetas::FICHA).click_figure(pulsada);
+        assert_eq!(
+            client
+                .plugin()
+                .carpetas
+                .iter()
+                .map(|c| c.amigos.len())
+                .collect::<Vec<_>>(),
+            quedan
+        );
+        assert!(client.plugin().eligiendo.is_none(), "se cierra al elegir");
+    }
 }
 
 #[test]
-fn pulsar_otra_vez_una_carpeta_deja_de_cambiarla() {
-    let mut plugin = con(&["a", "b"]);
-    plugin.elige(1);
-    plugin.elige(2);
-    assert_eq!(plugin.elegida, Some(2));
-    plugin.elige(2);
-    assert_eq!(plugin.elegida, None);
+fn la_tira_se_cierra_sin_cambiar_nada() {
+    let mut client = Client::with(con(&["Wired"]));
+    let alma = client.has_friend("Alma");
+    client.choose("Put in a folder", &alma);
+    client.choose("Put in a folder", &alma);
+    assert!(
+        client.plugin().eligiendo.is_none(),
+        "otro clic en el botón la cierra"
+    );
+    client.choose("Put in a folder", &alma);
+    client.open(Carpetas::FICHA).click("Cancel");
+    assert!(client.plugin().eligiendo.is_none() && client.plugin().carpetas[0].amigos.is_empty());
 }

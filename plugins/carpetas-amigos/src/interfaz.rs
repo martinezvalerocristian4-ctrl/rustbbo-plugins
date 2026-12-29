@@ -3,6 +3,7 @@ use plugins::prelude::*;
 use plugins::ui::SlotTouch;
 
 const MAX_AMIGOS: usize = 60;
+const CARPETAS_A_LA_VISTA: usize = 5;
 const AMIGOS_A_LA_VISTA: usize = 4;
 // Los iconos usan los números del 1 al 8.
 const ASAS: u32 = 1000;
@@ -101,7 +102,7 @@ impl Interfaz {
     fn carpetas(&self, ui: &mut Ui<'_>, vista: &Vista) -> Option<Pulsado> {
         let mut pulsado = None;
         let filas = &vista.carpetas;
-        ui.list(51 * filas.len().min(3) as u32, |ui| {
+        ui.list(51 * filas.len().min(CARPETAS_A_LA_VISTA) as u32, |ui| {
             for c in filas {
                 ui.id(("carpeta", c.id), |ui| {
                     let activa = Some(c.id) == vista.elegida;
@@ -182,7 +183,9 @@ impl Interfaz {
             .collect();
         let mut pulsado = None;
         ui.id("amigos", |ui| {
-            ui.list(68 * AMIGOS_A_LA_VISTA as u32 - 6, |ui| {
+            let a_la_vista =
+                AMIGOS_A_LA_VISTA - usize::from(vista.carpetas.len() >= CARPETAS_A_LA_VISTA);
+            ui.list(68 * a_la_vista as u32 - 6, |ui| {
                 for amigo in visibles.into_iter().take(MAX_AMIGOS) {
                     if let Some(accion) = ui.id(amigo.id, |ui| fila_amigo(ui, amigo, &destinos)) {
                         pulsado = Some(accion);
@@ -281,67 +284,4 @@ pub fn imagen(icono: Icono) -> (Image, &'static str) {
         Icono::Musica => (image!("ico_musica.png"), "Music"),
         Icono::Diamante => (image!("ico_diamante.png"), "Diamond"),
     }
-}
-
-pub fn elegir_carpeta(ui: &mut Ui<'_>, amigo: &Amigo, destinos: &[Fila]) -> Option<Pulsado> {
-    let recortar = |nombre: &str, limite: usize| {
-        let mut texto = nombre.chars().take(limite).collect::<String>();
-        if texto.len() < nombre.len() {
-            texto.pop();
-            texto.push('…');
-        }
-        texto
-    };
-
-    ui.row(|ui| {
-        if !amigo.figura.trim().is_empty() {
-            let look = Look {
-                figure: amigo.figura.clone(),
-                ..Look::default()
-            };
-            ui.avatar(&look).head();
-        }
-        ui.text(recortar(&amigo.nombre, 16))
-            .bold()
-            .tip(&amigo.nombre);
-    });
-
-    if destinos.is_empty() {
-        ui.text("You have no folders yet.");
-        return ui.button("New folder").clicked().then_some(Pulsado::Nueva);
-    }
-
-    let mut pulsado = None;
-    let mut filas = |ui: &mut Ui<'_>| {
-        for c in destinos {
-            let actual = amigo.carpeta == Some(c.id);
-            let fila = ui.id((amigo.id, c.id), |ui| {
-                ui.row(|ui| {
-                    ui.image(imagen(c.icono).0);
-                    let nombre = ui.text(recortar(&c.nombre, 15)).tip(&c.nombre);
-                    if actual {
-                        nombre.bold().color(Color::rgb(0, 98, 134));
-                        ui.image(image!("ico_marca.png"));
-                    }
-                })
-            });
-            if fila.clicked() {
-                pulsado = Some(if actual {
-                    Pulsado::Sacar(amigo.id)
-                } else {
-                    Pulsado::Meter {
-                        amigo: amigo.id,
-                        carpeta: c.id,
-                    }
-                });
-            }
-        }
-    };
-
-    if destinos.len() > 6 {
-        ui.list(6 * 24 + 5 * 6, filas);
-    } else {
-        filas(ui);
-    }
-    pulsado
 }

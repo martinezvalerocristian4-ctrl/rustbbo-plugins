@@ -1,9 +1,11 @@
+mod ficha;
 mod interfaz;
 mod modelo;
 
 use plugins::prelude::*;
 
-use self::interfaz::{Interfaz, elegir_carpeta, imagen};
+use self::ficha::{Toque, dibuja_ficha};
+use self::interfaz::{Interfaz, imagen};
 use self::modelo::{Amigo, Fila, Icono, Pulsado, Vista};
 
 const LARGO: usize = 40;
@@ -33,6 +35,8 @@ struct Carpetas {
     cerrar_demas: bool,
     #[skip]
     elegida: Option<u32>,
+    #[skip]
+    eligiendo: Option<Friend>,
     #[skip]
     interfaz: Interfaz,
 }
@@ -253,7 +257,7 @@ impl Carpetas {
 #[actions]
 impl Carpetas {
     /// Creates and changes the folders of your friends.
-    #[window("Friend folders", width = 460, resizable = true)]
+    #[window("Friend folders", width = 520, height = 690, resizable = true)]
     #[toolbar("carpetas.png", "Friend folders")]
     #[command("carpetas")]
     fn panel(&mut self, ui: &mut Ui) {
@@ -264,17 +268,34 @@ impl Carpetas {
     }
 
     #[menu(Menu::Friend, "Put in a folder", icon = "ico_meter.png")]
-    #[window("Put in a folder", width = 220)]
-    fn elegir(&mut self, ui: &mut Ui, amigo: Friend) {
+    fn elegir(&mut self, amigo: Friend) {
+        self.eligiendo = Some(amigo).filter(|amigo| {
+            self.eligiendo
+                .as_ref()
+                .is_none_or(|otro| otro.id != amigo.id)
+        });
+    }
+
+    #[panel(Panel::Bottom, "Put in a folder", if self.eligiendo.is_some())]
+    fn ficha(&mut self, ui: &mut Ui) {
+        let Some(amigo) = self.eligiendo.clone() else {
+            return;
+        };
         let destinos: Vec<_> = self
             .carpetas
             .iter()
             .filter(|carpeta| !carpeta.es_otros)
             .map(|carpeta| Self::fila(carpeta, 0))
             .collect();
-        let amigo = self.amigo(amigo);
-        if let Some(pulsado) = elegir_carpeta(ui, &amigo, &destinos) {
-            self.hace(pulsado);
+        match dibuja_ficha(ui, &self.amigo(amigo), &destinos) {
+            Some(Toque::Hace(pulsado)) => {
+                if pulsado != Pulsado::Nueva {
+                    self.eligiendo = None;
+                }
+                self.hace(pulsado);
+            }
+            Some(Toque::Cierra) => self.eligiendo = None,
+            None => {}
         }
     }
 }
