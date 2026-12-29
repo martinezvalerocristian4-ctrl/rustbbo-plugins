@@ -1,0 +1,52 @@
+[package]
+name = "carpetas-amigos"
+version = "2.0.0"
+edition = "2024"
+authors = ["CristianMini"]
+publish = false
+
+[package.metadata.plugin]
+icon = "carpetas.png"
+category = "people"
+name = { en = "Friend folders", es = "Carpetas de amigos" }
+description = { en = "Keeps the friends of the bottom bar in folders that open and close", es = "Guarda los amigos de la barra de abajo en carpetas que se abren y se cierran" }
+
+[package.metadata.plugin.details]
+en = """
+Puts the friends of the bottom bar in folders, so that you find who you look for.
+
+- A click on a folder opens it with its friends beside it, and another one closes it
+- Each folder has its name, its colour and its icon, and says how many of its friends are online
+- The button in the card of a friend changes their folder
+- Drag the folders in the window to change their order
+- The folder Others takes by itself the friends without one, if you turn it on
+
+Open the window with its icon in the bottom bar or with :carpetas."""
+es = """
+Pone los amigos de la barra de abajo en carpetas, para encontrar a quien buscas.
+
+- Un clic en una carpeta la abre con sus amigos al lado, y otro la cierra
+- Cada carpeta tiene su nombre, su color y su icono, y dice cuántos de sus amigos están conectados
+- El botón de la ficha de un amigo lo cambia de carpeta
+- Arrastra las carpetas en la ventana para cambiar su orden
+- La carpeta Otros recoge sola a los amigos sin carpeta, si la activas
+
+Abre la ventana con su icono de la barra de abajo o con :carpetas."""
+
+[package.metadata.plugin.permissions]
+friends = { en = "To list your friends and put them in folders", es = "Para ver tus amigos y meterlos en carpetas" }
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+plugins = { git = "https://github.com/michyaraque/rustbbo" }
+
+[workspace]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
