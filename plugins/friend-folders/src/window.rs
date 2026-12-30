@@ -4,7 +4,6 @@ use plugins::ui::SlotTouch;
 
 const MOST_FRIENDS: usize = 60;
 const FOLDERS_SHOWN: usize = 5;
-const FRIENDS_SHOWN: usize = 4;
 // The icons use the numbers from 1 to 8.
 const HANDLES: u32 = 1000;
 
@@ -181,14 +180,11 @@ impl FolderWindow {
             .collect();
         let mut edit = None;
         ui.id("friends", |ui| {
-            let shown = FRIENDS_SHOWN - usize::from(contents.folders.len() >= FOLDERS_SHOWN);
-            ui.list(68 * shown as u32 - 6, |ui| {
-                for friend in visible.into_iter().take(MOST_FRIENDS) {
-                    if let Some(made) = ui.id(friend.id, |ui| friend_row(ui, friend, &targets)) {
-                        edit = Some(made);
-                    }
+            for friend in visible.into_iter().take(MOST_FRIENDS) {
+                if let Some(made) = ui.id(friend.id, |ui| friend_row(ui, friend, &targets)) {
+                    edit = Some(made);
                 }
-            });
+            }
         });
         edit
     }

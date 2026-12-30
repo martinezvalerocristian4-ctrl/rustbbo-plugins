@@ -1,6 +1,6 @@
 [package]
 name = "friend-folders"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2024"
 authors = ["CristianMini"]
 publish = false
@@ -35,6 +35,9 @@ Abre la ventana con su icono de la barra de abajo o con :carpetas."""
 
 [package.metadata.plugin.permissions]
 friends = { en = "To list your friends and put them in folders", es = "Para ver tus amigos y meterlos en carpetas" }
+
+[package.metadata.plugin.news]
+"2.0.1" = { en = "A taller window now shows more friends. Before, the list always showed 4 and left an empty space below.", es = "Al agrandar la ventana ahora se ven más amigos. Antes la lista enseñaba siempre 4 y dejaba un hueco vacío debajo." }
 
 [lib]
 crate-type = ["cdylib"]
