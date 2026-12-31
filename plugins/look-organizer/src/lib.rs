@@ -49,6 +49,8 @@ const LARGE: u32 = 2;
 const FEET: (i32, i32) = (32, 101);
 /// The client only saves for a plugin in these places of the wardrobe. For the others the plugin tells it to the hotel.
 const SAVED_PLACES: u32 = 10;
+/// The first places of the wardrobe, which the club has. The others are of the VIP club.
+const CLUB_PLACES: u32 = 5;
 /// Where its feet are in the window, half of the height that the client gives to an avatar this large, and what it leaves between two things.
 const FLOOR: i32 = 230;
 const DRESSED: i32 = 105;
@@ -383,6 +385,25 @@ impl LookOrganizer {
         }
     }
 
+    /// Whether the hotel keeps what is saved in a place of the wardrobe, which is only for the club.
+    fn has_place(place: u32) -> bool {
+        match Me.about().map(|me| me.club).unwrap_or_default() {
+            Club::Vip => true,
+            Club::Club => place <= CLUB_PLACES,
+            _ => false,
+        }
+    }
+
+    fn shelf_of<'a>(&self, groups: &'a [(Group, Vec<Hat>)]) -> Shelf<'a> {
+        let can_take_off = self.filter == Filter::All && !self.is_searching() && parts::can_take_off(self.part(), self.look.gender);
+        Shelf::new(groups, self.has_sections, can_take_off)
+    }
+
+    /// Whether the window can be made taller, or lower again.
+    fn can_stretch(&self, shelf: &Shelf) -> bool {
+        self.rows > 0 || shelf.farthest() > 0
+    }
+
     fn extra(&self) -> i32 {
         self.rows * shelf::SIDE
     }
@@ -425,13 +446,14 @@ impl LookOrganizer {
         // A click in what is drawn before it can have changed what is seen.
         self.sort();
         let groups = self.sorted.take().unwrap_or_default();
-        let can_take_off = self.filter == Filter::All && !self.is_searching() && parts::can_take_off(part, self.look.gender);
-        let shelf = Shelf::new(&groups, self.has_sections, can_take_off).seen(shelf::HEIGHT + self.extra());
+        let shelf = self.shelf_of(&groups).seen(shelf::HEIGHT + self.extra());
         let (worn, inks) = (self.look.garment(part), self.inks());
-        self.scroll = self.scroll.min(shelf.farthest());
-        let canvas = board.shelf.draw(|draw| shelf.draw(draw, self.scroll, part, worn.as_ref(), &inks));
-        let touch = canvas.follow_wheel().touched();
-        if touch.is_some() {
+        self.scroll = shelf.row_at(self.scroll);
+        let hand = self.mouse.hand(Place::Shelf);
+        let canvas = board.shelf.draw(|draw| shelf.draw(draw, self.scroll, part, worn.as_ref(), &inks, hand));
+        let touch = canvas.follow_pointer().follow_wheel().touched();
+        self.mouse.follow(Place::Shelf, touch.as_ref());
+        if touch.as_ref().is_some_and(|touch| !matches!(touch.gesture, Gesture::Hovered | Gesture::Left)) {
             self.menu = None;
         }
         let wish = touch.and_then(|touch| shelf.wish(&touch, self.scroll, &mut self.held));
@@ -471,7 +493,15 @@ impl LookOrganizer {
             self.draw_extra_title(ui, extra, effects.is_empty());
             self.draw_extra_shelf(ui, extra, &effects, chosen);
             let top = shelf::HEIGHT + 75 + self.extra();
-            let touch = ui.canvas(350, 100, |draw| draw.layer((), |draw| draw_grip(draw, 0))).touched();
+            let looks = self.looks().len();
+            let shelf = if extra == Extra::Effects { extras::shelf_of_effects(effects.len(), shelf::HEIGHT) } else { extras::shelf_of_looks(looks, shelf::HEIGHT) };
+            let can_stretch = self.can_stretch(&shelf);
+            let draw_it = |draw: &mut Sketch| {
+                if can_stretch {
+                    draw_grip(draw, 0);
+                }
+            };
+            let touch = ui.canvas(350, 100, |draw| draw.layer(can_stretch, draw_it)).touched();
             if let Some(rows) = touch.and_then(|touch| board::rows_of(&touch, top)) {
                 self.rows = rows;
             }
@@ -503,7 +533,7 @@ impl LookOrganizer {
         let (seen, hand) = (shelf::HEIGHT + self.extra(), self.mouse.hand(Place::Shelf));
         let looks: Vec<(&Look, Seen)> = self.looks().into_iter().map(|look| (look, self.small.of(look))).collect();
         let shelf = if extra == Extra::Effects { extras::shelf_of_effects(effects.len(), seen) } else { extras::shelf_of_looks(looks.len(), seen) };
-        let scroll = self.scroll.min(shelf.farthest());
+        let scroll = shelf.row_at(self.scroll);
         let canvas = ui.canvas(350, seen as u32, |draw| {
             if extra == Extra::Effects {
                 let icon = |own: &OwnEffect| Icon { number: own.effect.number, amount: own.amount, left: self.life(own).line() };
@@ -615,7 +645,9 @@ impl LookOrganizer {
 
     fn draw_paper(&mut self, board: &mut Board) {
         let can_save = self.can_save();
+        let can_stretch = self.can_stretch(&self.shelf_of(self.sorted.as_deref().unwrap_or_default()));
         let paper = Paper {
+            can_stretch,
             page: self.page,
             part: self.part(),
             gender: self.look.gender,
@@ -703,7 +735,7 @@ impl LookOrganizer {
     }
 
     fn keep(&mut self, place: u32) {
-        if !self.can_save() {
+        if !self.can_save() || !Self::has_place(place) {
             return;
         }
         let Some(kept) = self.wardrobe.get_mut(place as usize - 1) else { return };
@@ -752,14 +784,14 @@ impl LookOrganizer {
         if self.hides_wardrobe {
             return;
         }
-        let (mut clicked, can_keep, mut mouse) = (None, self.can_save(), self.mouse);
+        let (mut clicked, can_save, mut mouse) = (None, self.can_save(), self.mouse);
         ui.boxed(|ui| {
             for line in 0..PLACES_IN_COLUMN {
                 ui.row(|ui| {
                     for column in 0..COLUMNS {
                         let at = column * PLACES_IN_COLUMN + line;
                         let (place, look) = (at as u32 + 1, self.wardrobe[at].as_ref());
-                        let seen = look.map(|look| (look, self.small.of(look)));
+                        let (seen, can_keep) = (look.map(|look| (look, self.small.of(look))), can_save && Self::has_place(place));
                         let state = seen.as_ref().map(|(look, seen)| (look.figure.clone(), matches!(seen, Seen::Missing), matches!(seen, Seen::Here(_))));
                         let hand = self.mouse.hand(Place::Wardrobe(place));
                         let canvas = ui.canvas(61, 46, |draw| {

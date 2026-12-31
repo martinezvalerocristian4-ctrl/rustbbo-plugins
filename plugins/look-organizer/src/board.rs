@@ -15,16 +15,18 @@ const GENDER: i32 = 94;
 const GENDERS: [(Gender, &str, &str); 2] =
     [(Gender::Male, "gender_male", "avatareditor.generic.boy"), (Gender::Female, "gender_female", "avatareditor.generic.girl")];
 const CHIPS: [(Filter, &str, i32); 7] = [
-    (Filter::All, "All", 49),
+    (Filter::All, "All", 41),
     (Filter::Favourites, "Starred", 71),
     (Filter::Only(Group::Normal), "Normal", 75),
     (Filter::Only(Group::Club), "HC", 38),
-    (Filter::Only(Group::Redeemed), "Claimed", 75),
+    (Filter::Only(Group::Redeemed), "Claimed", 78),
     (Filter::Only(Group::Rare), "Rares", 53),
     (Filter::Only(Group::Nft), "NFT", 45),
 ];
 pub const FIRSTS: [(First, &str); 3] = [(First::Bought, "Bought"), (First::Club, "HC"), (First::Normal, "Normal")];
 pub const AGES: [(Age, &str); 2] = [(Age::Newest, "Newest"), (Age::Oldest, "Oldest")];
+/// What is left free between two of the filters.
+const CHIP_GAP: i32 = 5;
 const MENUS: [i32; 2] = [290, 390];
 const MENU: i32 = 92;
 const LINE: i32 = 20;
@@ -130,6 +132,8 @@ pub struct Paper {
     pub hand: Hand,
     /// How much higher than the original it is.
     pub taller: i32,
+    /// Whether there is something to see in a taller window.
+    pub can_stretch: bool,
 }
 
 fn name_of<T: PartialEq>(all: &[(T, &'static str)], value: &T) -> String {
@@ -196,7 +200,9 @@ impl Paper {
         }
         self.draw_order(draw);
         draw_turn(draw, (398, 258), self.hand);
-        self.draw_grip(draw);
+        if self.can_stretch {
+            draw_grip(draw, SHELF_END + self.taller);
+        }
         draw_save(draw, (358, 344 + self.taller), self.can_save, self.hand);
         if let Some(note) = self.note {
             for (at, line) in (0..).zip(in_lines(&Hotel.translate(note), NOTE_LETTERS)) {
@@ -204,10 +210,6 @@ impl Paper {
             }
         }
         draw.line((EDGE, 0), (EDGE, HEIGHT + self.taller)).color(Color::BLACK);
-    }
-
-    fn draw_grip(&self, draw: &mut Sketch) {
-        draw_grip(draw, SHELF_END + self.taller);
     }
 
     fn draw_genders(&self, draw: &mut Sketch) {
@@ -305,16 +307,19 @@ fn draw_chips(draw: &mut Sketch, chosen: Filter, hand: Hand) {
         };
         draw.rect((x, 43), (width as u32, 19)).color(Color::of(ground)).border(Color::of(edge)).round(9).id(id);
         let mark = match filter {
-            Filter::All => Color::of(0x6B7A80),
-            Filter::Favourites => Color::of(0xE0A800),
-            Filter::Only(group) => group.color(),
+            Filter::All => None,
+            Filter::Favourites => Some(Color::of(0xE0A800)),
+            Filter::Only(group) => Some(group.color()),
         };
-        draw.circle((x + 9, 52), 4).color(mark).border(Color::of(0x555555)).id(id);
-        let words = draw.text(Hotel.translate(name), (x + 15, 45)).color(Color::of(ink)).id(id);
+        if let Some(mark) = mark {
+            draw.circle((x + 9, 52), 4).color(mark).border(Color::of(0x555555)).id(id);
+        }
+        let left = if mark.is_some() { 15 } else { 8 };
+        let words = draw.text(Hotel.translate(name), (x + left, 45)).color(Color::of(ink)).id(id);
         if is_on {
             words.bold();
         }
-        x += width + 3;
+        x += width + CHIP_GAP;
     }
 }
 

@@ -17,8 +17,8 @@ pub enum Extra {
 pub const EXTRAS: [Extra; 3] = [Extra::Looks, Extra::Effects, Extra::Collectibles];
 /// A look in its box, and how far the next one is.
 const BOX: (u32, u32) = (35, 60);
-const LOOKS: Grid = Grid { columns: 7, across: 42, down: 67, corner: (24, 6) };
-const EFFECTS: Grid = Grid { columns: 6, across: 54, down: SIDE, corner: (0, 0) };
+const LOOKS: Grid = Grid { columns: 7, across: 42, down: 67, tall: BOX.1 as i32, corner: (24, 6) };
+const EFFECTS: Grid = Grid { columns: 6, across: 54, down: SIDE, tall: SIDE, corner: (0, 0) };
 /// How long the line under an effect can be, and that of its time.
 const LINE: u32 = 40;
 const BAR: u32 = 120;
@@ -30,6 +30,8 @@ struct Grid {
     columns: usize,
     across: i32,
     down: i32,
+    /// How tall each one is.
+    tall: i32,
     /// Where the first one goes.
     corner: (i32, i32),
 }
@@ -39,8 +41,10 @@ impl Grid {
         (self.corner.0 + (at % self.columns) as i32 * self.across, self.corner.1 + (at / self.columns) as i32 * self.down)
     }
 
-    fn height(&self, things: usize) -> i32 {
-        self.corner.1 + things.div_ceil(self.columns) as i32 * self.down
+    fn shelf(&self, things: usize, seen: i32) -> Shelf<'static> {
+        let rows = things.div_ceil(self.columns) as i32;
+        let height = if rows > 0 { self.corner.1 + (rows - 1) * self.down + self.tall } else { 0 };
+        Shelf::plain((0..rows).map(|row| row * self.down).collect(), height, seen)
     }
 }
 
@@ -170,14 +174,14 @@ fn ground(feel: Feel) -> Color {
 }
 
 pub fn shelf_of_looks(looks: usize, seen: i32) -> Shelf<'static> {
-    Shelf::plain(LOOKS.height(looks), seen)
+    LOOKS.shelf(looks, seen)
 }
 
 pub fn draw_looks(draw: &mut Sketch, shelf: &Shelf, scroll: i32, looks: &[(&Look, Seen<'_>)], worn: &Look, hand: Hand) {
     for (at, (look, seen)) in looks.iter().enumerate() {
         let ((x, y), id) = (LOOKS.corner(at), FIRST + at as u32);
         let y = y - scroll;
-        if !shelf.sees(y, LOOKS.down) {
+        if y < 0 || !shelf.sees(y, y + LOOKS.tall) {
             continue;
         }
         let (upper, lower, edge) = match hand.on(id) {
@@ -196,7 +200,7 @@ pub fn draw_looks(draw: &mut Sketch, shelf: &Shelf, scroll: i32, looks: &[(&Look
 }
 
 pub fn shelf_of_effects(effects: usize, seen: i32) -> Shelf<'static> {
-    Shelf::plain(EFFECTS.height(effects + 1), seen)
+    EFFECTS.shelf(effects + 1, seen)
 }
 
 /// The first place is to wear none.
@@ -204,15 +208,14 @@ pub fn draw_effects(draw: &mut Sketch, shelf: &Shelf, scroll: i32, effects: &[Ic
     for at in 0..=effects.len() {
         let (x, y) = EFFECTS.corner(at);
         let (y, id) = (y - scroll, at as u32);
-        if !shelf.sees(y, EFFECTS.down) {
+        if !shelf.sees(y, y + EFFECTS.tall) {
             continue;
         }
         let effect = at.checked_sub(1).and_then(|at| effects.get(at));
-        if hand.on(id) != Feel::Still {
-            draw.rect((x + 3, y + 1), (SIDE as u32 - 2, SIDE as u32 - 2)).color(ground(hand.on(id))).round(4);
-        }
         if chosen == effect.map(|icon| icon.number) {
             draw.client_image("avatar_editor_parts_hilite", (x + 2, y));
+        } else if hand.on(id) != Feel::Still {
+            draw.rect((x + 3, y + 1), (SIDE as u32 - 2, SIDE as u32 - 2)).color(ground(hand.on(id))).round(4);
         }
         match effect {
             None => _ = draw.client_image("avatar_editor_generic_remove_selection", (x + 13, y + 12)),

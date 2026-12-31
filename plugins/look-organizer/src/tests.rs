@@ -286,9 +286,9 @@ fn a_garment_never_steps_on_another() {
     let sized = |number, size| Hat { size, ..hat(number, Kind::Rare, false) };
     // One taller than its place makes its row taller, and one wider takes two columns.
     let taller = [(Group::Rare, (1..=12).map(|number| sized(number, (40, if number == 2 { 80 } else { 40 }))).collect())];
-    assert_eq!(Shelf::new(&taller, false, false).seen(0).farthest(), 84 + 50);
+    assert_eq!(Shelf::new(&taller, false, false).seen(0).farthest(), 84);
     let wider = [(Group::Rare, (1..=6).map(|number| sized(number, (if number == 6 { 70 } else { 40 }, 40))).collect())];
-    assert_eq!(Shelf::new(&wider, false, false).seen(0).farthest(), 2 * 50);
+    assert_eq!(Shelf::new(&wider, false, false).seen(0).farthest(), 50);
 }
 
 #[test]
@@ -310,4 +310,32 @@ fn before_entering_again_the_clothes_of_the_wardrobe_are_known_to_be_yours() {
     assert!(!mine(&client));
     client.happens(Wardrobe { looks: vec![SavedLook { place: 3, look: boy("hd-180-1.ha-5866-61") }] });
     assert!(mine(&client));
+}
+
+#[test]
+fn the_shelf_only_shows_whole_rows() {
+    let sized = |number| Hat { size: (40, if number == 8 { 80 } else { 40 }), ..hat(number, Kind::Rare, false) };
+    let groups = [(Group::Rare, (1..=36).map(sized).collect())];
+    // The rows start at 0, 21 (the first one, after its title), 71, 155, 205, 255 and 305, and the last one ends at 305.
+    let shelf = Shelf::new(&groups, true, false);
+    assert_eq!([0, 20, 21, 70, 71, 999].map(|scroll| shelf.row_at(scroll)), [0, 0, 21, 21, 71, 155]);
+    assert!(shelf.sees(0, 71) && shelf.sees(155, 200) && shelf.sees(0, 300));
+    assert!(!shelf.sees(-21, 50) && !shelf.sees(171, 221), "neither the first one nor the last one can be cut");
+    let wheel = |scroll, steps| {
+        let (nowhere, held) = (Point::default(), Held::default());
+        let gesture = Gesture::Wheel(steps);
+        let touch = CanvasTouch { gesture, at: nowhere, from: nowhere, id: None, over: None, path: Vec::new(), held, is_dragging: false, since: nowhere };
+        shelf.wish(&touch, scroll, &mut 0)
+    };
+    assert_eq!([wheel(0, -1), wheel(71, -1), wheel(155, -1), wheel(71, 1), wheel(0, 1)], [21, 155, 155, 21, 0].map(|to| Some(shelf::Wish::Scroll(to))));
+}
+
+#[test]
+fn a_look_is_only_kept_where_the_club_of_the_player_lets_it() {
+    let keeps = |club, place| {
+        let mut client = client(LookOrganizer::default());
+        client.is_in_the_club(club);
+        LookOrganizer::has_place(place)
+    };
+    assert_eq!([Club::None, Club::Club, Club::Vip].map(|club| (keeps(club, 1), keeps(club, 6))), [(false, false), (true, false), (true, true)]);
 }
