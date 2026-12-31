@@ -15,6 +15,7 @@ A window to change your look, like the one of the client, with your clothes in o
 - It has the featured looks, your effects and your NFT looks too, and the effect is seen on the avatar.
 - When you change to a garment without colours and back, your colours come back.
 - Nothing changes in the hotel until you press Save changes.
+- The hotel tells the claimed clothes only when you enter. If you install it inside of the hotel, an alert asks you to enter again, once.
 - Clothes you do not have can only be tried on. The button to save is off while you wear one.
 
 ## Where its data comes from

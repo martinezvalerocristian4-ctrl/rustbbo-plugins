@@ -40,7 +40,11 @@ fn box_at(at: usize) -> Option<Box4> {
 /// The room a look takes around the place where it stands.
 fn bounds(look: &Look, facing: usize) -> Option<Box4> {
     let numbers = look.figure.split('.').filter_map(|part| part.split('-').nth(1)?.parse().ok());
-    let garments: Vec<_> = numbers.filter_map(garment).collect();
+    room_of(&numbers.filter_map(garment).collect::<Vec<_>>(), facing)
+}
+
+/// The room that some garments take together, each one as `garment` tells it.
+fn room_of(garments: &[(usize, usize, usize)], facing: usize) -> Option<Box4> {
     let hidden = garments.iter().fold(0, |all, (hides, ..)| all | hides);
     let kinds = garments.iter().flat_map(|(_, start, count)| (0..*count).map(move |kind| start + kind * KIND));
     let seen = kinds.filter(|at| hidden >> BOXES[*at] & 1 == 0).filter_map(|at| box_at(at + 1 + facing * 8));
@@ -60,4 +64,11 @@ const SIDES: [Direction; 6] = [Direction::East, Direction::West, Direction::Nort
 
 pub fn side_of(alone: &Look) -> Direction {
     SIDES.into_iter().find(|side| bounds(alone, *side as usize).is_some()).unwrap_or(Direction::East)
+}
+
+/// How wide and how tall a garment is as the shelf shows it, or nothing when it is newer than this list.
+pub fn size_of(number: u32) -> (i32, i32) {
+    let Some(garment) = garment(number as usize) else { return (0, 0) };
+    let room = SIDES.into_iter().find_map(|side| room_of(&[garment], side as usize));
+    room.map_or((0, 0), |[left, top, right, bottom]| (right - left, bottom - top))
 }

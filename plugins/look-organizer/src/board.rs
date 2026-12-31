@@ -49,6 +49,8 @@ const GRIP_HEIGHT: i32 = 11;
 const MOST_ROWS: i32 = 4;
 /// How many letters of a name go in a line of the label.
 pub const LETTERS: usize = 17;
+/// How many letters go in each line of a note over the clothes.
+const NOTE_LETTERS: usize = 46;
 /// How many go in one of the box with the whole name.
 const WHOLE_LETTERS: usize = 36;
 const MENU_ID: u32 = 10;
@@ -197,8 +199,8 @@ impl Paper {
         self.draw_grip(draw);
         draw_save(draw, (358, 344 + self.taller), self.can_save, self.hand);
         if let Some(note) = self.note {
-            for (at, line) in (0..).zip(Hotel.translate(note).split('|')) {
-                draw.text(line, (3, 285 + self.taller + at * 15)).size(11).color(Color::of(0x9A4A00));
+            for (at, line) in (0..).zip(in_lines(&Hotel.translate(note), NOTE_LETTERS)) {
+                draw.text(line, (163, 130 + at * 18)).bold().centred().color(Color::of(0x9A4A00));
             }
         }
         draw.line((EDGE, 0), (EDGE, HEIGHT + self.taller)).color(Color::BLACK);

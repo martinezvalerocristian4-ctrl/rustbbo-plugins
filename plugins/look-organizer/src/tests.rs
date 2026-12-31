@@ -4,7 +4,7 @@ use super::*;
 use crate::catalog::Kind;
 
 fn hat(number: u32, kind: Kind, is_favourite: bool) -> Hat {
-    Hat { number, areas: 1, kind, is_favourite, is_mine: true }
+    Hat { number, areas: 1, kind, is_favourite, is_mine: true, size: (0, 0) }
 }
 
 fn numbers(groups: &[(Group, Vec<Hat>)]) -> Vec<Vec<u32>> {
@@ -285,4 +285,35 @@ fn the_list_of_clothes_is_asked_for_once_a_day() {
         client.plugin().asked_list
     };
     assert_eq!([1, 23, 25].map(asks), [false, false, true]);
+}
+
+#[test]
+fn a_garment_never_steps_on_another() {
+    let sized = |number, size| Hat { size, ..hat(number, Kind::Rare, false) };
+    // One taller than its place makes its row taller, and one wider takes two columns.
+    let taller = [(Group::Rare, (1..=12).map(|number| sized(number, (40, if number == 2 { 80 } else { 40 }))).collect())];
+    assert_eq!(Shelf::new(&taller, false, false).seen(0).farthest(), 84 + 50);
+    let wider = [(Group::Rare, (1..=6).map(|number| sized(number, (if number == 6 { 70 } else { 40 }, 40))).collect())];
+    assert_eq!(Shelf::new(&wider, false, false).seen(0).farthest(), 2 * 50);
+}
+
+#[test]
+fn who_installs_it_inside_of_the_hotel_is_told_to_enter_again() {
+    let is_told = |plugin: LookOrganizer| {
+        let mut client = client(plugin);
+        client.happens(Started { is_first: true });
+        client.did(|| Notifications.alert("Look organizer", crate::ENTER_AGAIN))
+    };
+    assert!(is_told(LookOrganizer::default()));
+    assert!(!is_told(LookOrganizer { owned: Some(vec![5866]), ..LookOrganizer::default() }));
+}
+
+#[test]
+fn before_entering_again_the_clothes_of_the_wardrobe_are_known_to_be_yours() {
+    let mut client = client(LookOrganizer::default());
+    client.command("clothes");
+    let mine = |client: &Client<LookOrganizer>| client.plugin().known_to_be_mine().contains(&5866);
+    assert!(!mine(&client));
+    client.happens(Wardrobe { looks: vec![SavedLook { place: 3, look: boy("hd-180-1.ha-5866-61") }] });
+    assert!(mine(&client));
 }

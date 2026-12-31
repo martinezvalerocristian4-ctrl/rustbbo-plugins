@@ -58,6 +58,8 @@ pub struct Hat {
     pub is_favourite: bool,
     /// Whether the player has it. The others are only to try them on.
     pub is_mine: bool,
+    /// How wide and how tall it is drawn.
+    pub size: (i32, i32),
 }
 
 const BOUGHT: [Group; 3] = [Group::Nft, Group::Rare, Group::Redeemed];

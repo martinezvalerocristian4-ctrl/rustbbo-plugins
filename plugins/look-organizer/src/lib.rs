@@ -71,6 +71,8 @@ const TABS: [(&str, Image); 8] = [
     ("", image!("tab-nft.png")),
 ];
 
+const ENTER_AGAIN: &str = "To see all your claimed clothes, leave Habbo and enter again. Only this once";
+
 /// What is drawn in the window, which is a view of its own in each of its heights.
 struct Board<'v> {
     me: &'v mut CanvasPart,
@@ -334,14 +336,27 @@ impl LookOrganizer {
         Inks { last, usual: self.colors.first().map_or(0, |color| color.number) }
     }
 
+    /// The claimed clothes of the player. The hotel only tells them when somebody enters: until then, those that they wear and those of
+    /// their wardrobe, which are theirs too.
+    fn known_to_be_mine(&self) -> BTreeSet<u32> {
+        if let Some(owned) = &self.owned {
+            return owned.iter().copied().collect();
+        }
+        let worn = Me.user().map(|me| me.look);
+        worn.iter().chain(self.wardrobe.iter().flatten()).flat_map(|look| look.garments()).map(|garment| garment.number).collect()
+    }
+
     fn garments(&self) -> Vec<Hat> {
-        let owned: BTreeSet<u32> = self.owned.iter().flatten().copied().collect();
+        let owned = self.known_to_be_mine();
+        // Faces are drawn cut, all alike.
+        let size = |number| if self.part() == LookPart::Body { (0, 0) } else { standing::size_of(number) };
         let hat = |choice: &GarmentChoice| Hat {
             number: choice.number,
             areas: choice.colors,
             kind: self.catalog.kind(choice),
             is_favourite: self.favourites.contains(&choice.number),
             is_mine: !choice.is_sold || owned.contains(&choice.number),
+            size: size(choice.number),
         };
         self.choices.iter().map(hat).filter(|hat| hat.is_mine || self.shows_missing).collect()
     }
@@ -613,7 +628,7 @@ impl LookOrganizer {
             can_save,
             taller: self.extra(),
             hand: self.mouse.hand(Place::Paper),
-            note: self.owned.is_none().then_some("Enter the hotel again|to see your|redeemed clothes"),
+            note: (self.owned.is_none() && self.sorted.as_ref().is_some_and(Vec::is_empty) && !self.is_searching()).then_some(ENTER_AGAIN),
         };
         let touch = board.paper.draw(|draw| paper.draw(draw)).follow_pointer().touched();
         self.mouse.follow(Place::Paper, touch.as_ref());
@@ -803,6 +818,13 @@ impl LookOrganizer {
 
 #[events]
 impl Events for LookOrganizer {
+    /// Who installs it inside of the hotel has already missed the message with their claimed clothes.
+    fn started(&mut self, _: &Started) {
+        if self.owned.is_none() && Me.about().is_some() {
+            Notifications.alert("Look organizer", ENTER_AGAIN);
+        }
+    }
+
     fn page_opening(&mut self, window: &mut Opening) {
         if window.page != Page::LookEditor || !self.replaces_editor {
             return;
@@ -818,6 +840,9 @@ impl Events for LookOrganizer {
             if let Some(place) = (saved.place as usize).checked_sub(1).and_then(|at| self.wardrobe.get_mut(at)) {
                 *place = Some(saved.look.clone());
             }
+        }
+        if self.owned.is_none() {
+            self.sorted = None;
         }
         self.ask_pictures();
         self.asked_list = self.asked_list || newest::ask(self.list_came);

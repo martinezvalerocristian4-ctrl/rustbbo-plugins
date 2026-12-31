@@ -9,6 +9,8 @@ use crate::standing;
 pub const COLUMNS: usize = 6;
 pub const SIDE: i32 = 50;
 const PITCH: i32 = 54;
+/// What is left free over and under the tallest garment of a row.
+const AIR: i32 = 4;
 const WIDTH: i32 = 350;
 pub const HEIGHT: i32 = 200;
 pub const TITLE: i32 = 21;
@@ -38,11 +40,22 @@ enum Thing<'a> {
     Hat(&'a Hat),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Hash)]
 struct Placed<'a> {
     x: i32,
     y: i32,
+    /// The room it has, which is more for the garments that would step on others.
+    wide: i32,
+    tall: i32,
     thing: Thing<'a>,
+}
+
+impl Thing<'_> {
+    /// How many columns it takes, and how tall its row must be at least.
+    fn room(&self) -> (usize, i32) {
+        let (wide, tall) = if let Thing::Hat(hat) = self { hat.size } else { (0, 0) };
+        (if wide > PITCH { 2 } else { 1 }, (tall + AIR).max(SIDE))
+    }
 }
 
 /// Every hat in its place, in a drawing that is taller than what is seen of it.
@@ -60,7 +73,7 @@ impl<'a> Shelf<'a> {
         let nothing = || can_take_off.then_some(Thing::TakeOff).into_iter();
         if has_titles && !groups.is_empty() {
             for (at, (group, hats)) in groups.iter().enumerate() {
-                shelf.things.push(Placed { x: 0, y: shelf.height, thing: Thing::Title(*group) });
+                shelf.things.push(Placed { x: 0, y: shelf.height, wide: WIDTH, tall: TITLE, thing: Thing::Title(*group) });
                 shelf.height += TITLE;
                 shelf.fill(nothing().filter(|_| at == 0).chain(hats.iter().map(Thing::Hat)));
             }
@@ -80,14 +93,26 @@ impl<'a> Shelf<'a> {
         y + tall > 0 && y < self.seen
     }
 
+    /// Puts things in rows, each one as tall as the tallest of its garments.
     fn fill(&mut self, things: impl Iterator<Item = Thing<'a>>) {
-        let (top, before) = (self.height, self.things.len());
-        self.things.extend(things.enumerate().map(|(at, thing)| Placed {
-            x: (at % COLUMNS) as i32 * PITCH,
-            y: top + (at / COLUMNS) as i32 * SIDE,
-            thing,
-        }));
-        self.height += (self.things.len() - before).div_ceil(COLUMNS) as i32 * SIDE;
+        let (mut row, mut column) = (self.things.len(), 0);
+        for thing in things {
+            let (columns, tall) = thing.room();
+            if column + columns > COLUMNS {
+                self.end_row(row);
+                (row, column) = (self.things.len(), 0);
+            }
+            let (x, wide) = (column as i32 * PITCH, columns as i32 * PITCH - (PITCH - SIDE));
+            self.things.push(Placed { x, y: self.height, wide, tall, thing });
+            column += columns;
+        }
+        self.end_row(row);
+    }
+
+    fn end_row(&mut self, row: usize) {
+        let tallest = self.things[row..].iter().map(|placed| placed.tall).max().unwrap_or_default();
+        self.things[row..].iter_mut().for_each(|placed| placed.tall = tallest);
+        self.height += tallest;
     }
 
     pub fn seen(self, seen: i32) -> Self {
@@ -109,25 +134,25 @@ impl<'a> Shelf<'a> {
 
     pub fn draw(&self, draw: &mut Sketch, scroll: i32, part: LookPart, worn: Option<&Garment>, inks: &Inks) {
         let worn_key = worn.map(|worn| (worn.number, worn.colors.as_slice()));
-        let seen: Vec<_> = self.things.iter().map(|placed| (placed.x, placed.y - scroll, &placed.thing)).collect();
-        let seen: Vec<_> = seen.into_iter().filter(|(_, y, _)| self.sees(*y, SIDE)).collect();
+        let seen: Vec<_> = self.things.iter().filter(|placed| self.sees(placed.y - scroll, placed.tall)).collect();
         // Most of what the player does changes nothing here, and a garment costs more than anything else of the window.
         draw.layer((&seen, part, worn_key, inks, self.height, self.seen, scroll), |draw| self.draw_seen(draw, &seen, scroll, part, worn, inks));
     }
 
-    fn draw_seen(&self, draw: &mut Sketch, seen: &[(i32, i32, &Thing)], scroll: i32, part: LookPart, worn: Option<&Garment>, inks: &Inks) {
-        for (x, y, thing) in seen {
-            let y = *y;
-            match thing {
+    fn draw_seen(&self, draw: &mut Sketch, seen: &[&Placed], scroll: i32, part: LookPart, worn: Option<&Garment>, inks: &Inks) {
+        for placed in seen {
+            let (x, y, tall) = (placed.x, placed.y - scroll, placed.tall);
+            match &placed.thing {
                 Thing::Title(group) => draw_title(draw, *group, y),
                 Thing::TakeOff => {
+                    let y = y + (tall - SIDE) / 2;
                     if worn.is_none() {
                         draw.client_image("avatar_editor_parts_hilite", (x + 2, y));
                     }
-                    draw.rect((*x, y), (SIDE as u32, SIDE as u32)).opacity(0).id(NOTHING);
+                    draw.rect((x, y), (SIDE as u32, SIDE as u32)).opacity(0).id(NOTHING);
                     draw.client_image("avatar_editor_generic_remove_selection", (x + 13, y + 12));
                 }
-                Thing::Hat(hat) => draw_garment(draw, hat, (*x, y), part, worn, inks),
+                Thing::Hat(hat) => draw_garment(draw, hat, (x, y), (placed.wide, tall), part, worn, inks),
             }
         }
         self.draw_bar(draw, scroll);
@@ -168,13 +193,15 @@ fn draw_title(draw: &mut Sketch, group: Group, y: i32) {
     draw.line((0, y + TITLE - 2), (328, y + TITLE - 2)).color(Color::of(0xD3CFC3));
 }
 
-fn draw_garment(draw: &mut Sketch, hat: &Hat, (x, y): (i32, i32), part: LookPart, worn: Option<&Garment>, inks: &Inks) {
+fn draw_garment(draw: &mut Sketch, hat: &Hat, (x, y): (i32, i32), (wide, tall): (i32, i32), part: LookPart, worn: Option<&Garment>, inks: &Inks) {
     let is_worn = worn.is_some_and(|worn| worn.number == hat.number);
     if is_worn {
-        draw.client_image("avatar_editor_parts_hilite", (x + 2, y));
+        draw.client_image("avatar_editor_parts_hilite", (x + 2 + (wide - SIDE) / 2, y + (tall - SIDE) / 2));
     }
-    draw.rect((x, y), (SIDE as u32, SIDE as u32)).opacity(0).id(hat.number);
-    let (alone, middle) = (alone(hat, part, worn, inks), (x + 3 + SIDE / 2, y + SIDE / 2));
+    draw.rect((x, y), (wide as u32, tall as u32)).opacity(0).id(hat.number);
+    let (alone, middle) = (alone(hat, part, worn, inks), (x + 3 + wide / 2, y + tall / 2));
+    // The marks are in the corners below.
+    let foot = y + tall - SIDE;
     let opacity = if hat.is_mine { 100 } else { MISSING };
     if part == LookPart::Body {
         draw.head(&alone, middle).facing(Direction::East).opacity(opacity);
@@ -182,11 +209,11 @@ fn draw_garment(draw: &mut Sketch, hat: &Hat, (x, y): (i32, i32), part: LookPart
         draw.avatar(&alone, middle).facing(standing::side_of(&alone)).opacity(opacity);
     }
     match hat.kind {
-        Kind::Nft => _ = draw.image(image!("nft.png"), (x, y + 35)),
-        Kind::Rare => _ = draw.image(image!("rare.png"), (x, y + 34)),
-        Kind::Limited => _ = draw.image(image!("ltd.png"), (x, y + 34)),
-        Kind::Redeemed => _ = draw.client_image("icons_wearable", (x, y + 34)),
-        Kind::Club => _ = draw.client_image("icons_hc_icon_small", (x + 44, y + 40)),
+        Kind::Nft => _ = draw.image(image!("nft.png"), (x, foot + 35)),
+        Kind::Rare => _ = draw.image(image!("rare.png"), (x, foot + 34)),
+        Kind::Limited => _ = draw.image(image!("ltd.png"), (x, foot + 34)),
+        Kind::Redeemed => _ = draw.client_image("icons_wearable", (x, foot + 34)),
+        Kind::Club => _ = draw.client_image("icons_hc_icon_small", (x + wide - 6, foot + 40)),
         Kind::Normal => {}
     }
     let star = if hat.is_favourite { image!("star.png") } else { image!("star-off.png") };
