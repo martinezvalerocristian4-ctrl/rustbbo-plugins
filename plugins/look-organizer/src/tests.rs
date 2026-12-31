@@ -174,10 +174,10 @@ fn the_saved_looks_are_asked_for_a_few_at_a_time_and_a_wrong_answer_does_not_sto
     let look = |place: u32| Look { figure: format!("hd-180-{place}"), ..parts::usual_look(Gender::Male) };
     let looks: Vec<SavedLook> = (1..=6).map(|place| SavedLook { place, look: look(place) }).collect();
     client.happens(Wardrobe { looks });
-    let state = |client: &Client<LookOrganizer>, place| match client.plugin().small.of(&look(place)) {
+    let state = |client: &Client<LookOrganizer>, place| match client.plugin().small.of(&look(place), 0) {
         Seen::Waiting => 'w',
         Seen::Missing => 'm',
-        Seen::Here(_) => 'h',
+        Seen::Here(..) => 'h',
     };
     for place in 1..=6 {
         assert_eq!(state(&client, place), 'w');

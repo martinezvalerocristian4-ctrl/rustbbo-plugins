@@ -177,11 +177,17 @@ pub fn shelf_of_looks(looks: usize, seen: i32) -> Shelf<'static> {
     LOOKS.shelf(looks, seen)
 }
 
+/// Whether the look in this place is seen.
+pub fn sees_look(shelf: &Shelf, scroll: i32, at: usize) -> bool {
+    let y = LOOKS.corner(at).1 - scroll;
+    y >= 0 && shelf.sees(y, y + LOOKS.tall)
+}
+
 pub fn draw_looks(draw: &mut Sketch, shelf: &Shelf, scroll: i32, looks: &[(&Look, Seen<'_>)], worn: &Look, hand: Hand) {
     for (at, (look, seen)) in looks.iter().enumerate() {
         let ((x, y), id) = (LOOKS.corner(at), FIRST + at as u32);
         let y = y - scroll;
-        if y < 0 || !shelf.sees(y, y + LOOKS.tall) {
+        if !sees_look(shelf, scroll, at) {
             continue;
         }
         let (upper, lower, edge) = match hand.on(id) {

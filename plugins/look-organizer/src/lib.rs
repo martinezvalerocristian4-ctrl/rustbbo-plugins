@@ -167,6 +167,9 @@ struct LookOrganizer {
     wardrobe: [Option<Look>; PLACES],
     #[skip]
     small: Small,
+    /// Whether the small pictures are still being made.
+    #[skip]
+    is_drawing: bool,
     #[skip]
     look: Look,
     #[skip]
@@ -294,6 +297,16 @@ impl LookOrganizer {
             Some(Extra::Collectibles) => self.collectibles.iter().flatten().map(|own| &own.look).collect(),
             _ => Vec::new(),
         }
+    }
+
+    /// A little each time, because all at once is too much for a plugin.
+    fn draw_pictures(&mut self) {
+        Clock.after(Duration::from_millis(50), |plugin: &mut Self| {
+            plugin.is_drawing = plugin.small.go_on();
+            if plugin.is_drawing {
+                plugin.draw_pictures();
+            }
+        });
     }
 
     /// Asks for the small pictures that are not here yet.
@@ -541,9 +554,11 @@ impl LookOrganizer {
 
     fn draw_extra_shelf(&mut self, ui: &mut Ui, extra: Extra, effects: &[OwnEffect], chosen: Option<u32>) {
         let (seen, hand) = (shelf::HEIGHT + self.extra(), self.mouse.hand(Place::Shelf));
-        let looks: Vec<(&Look, Seen)> = self.looks().into_iter().map(|look| (look, self.small.of(look))).collect();
-        let shelf = if extra == Extra::Effects { extras::shelf_of_effects(effects.len(), seen) } else { extras::shelf_of_looks(looks.len(), seen) };
+        let count = self.looks().len();
+        let shelf = if extra == Extra::Effects { extras::shelf_of_effects(effects.len(), seen) } else { extras::shelf_of_looks(count, seen) };
         let scroll = shelf.row_at(self.scroll);
+        let detail = self.detail((0..count).filter(|at| extras::sees_look(&shelf, scroll, *at)));
+        let looks: Vec<(&Look, Seen)> = self.looks().into_iter().map(|look| (look, self.small.of(look, detail))).collect();
         let canvas = ui.canvas(350, seen as u32, |draw| {
             if extra == Extra::Effects {
                 let icon = |own: &OwnEffect| Icon { number: own.effect.number, amount: own.amount, left: self.life(own).line() };
@@ -781,7 +796,10 @@ impl LookOrganizer {
         ui.row(|ui| {
             if let Some(extra) = self.extra {
                 self.draw_extra(ui, extra);
-                return self.draw_wardrobe(ui);
+                let (count, seen) = (self.looks().len(), shelf::HEIGHT + self.extra());
+                let shelf = extras::shelf_of_looks(count, seen);
+                let detail = self.detail((0..count).filter(|at| extras::sees_look(&shelf, shelf.row_at(self.scroll), *at)));
+                return self.draw_wardrobe(ui, detail);
             }
             view_board(ui, (self.rows, self.lift() > 0), |board| {
                 self.draw_search(board);
@@ -793,11 +811,19 @@ impl LookOrganizer {
                 self.draw_label(board);
                 self.draw_menu(board);
             });
-            self.draw_wardrobe(ui);
+            let detail = self.detail(std::iter::empty());
+            self.draw_wardrobe(ui, detail);
         });
     }
 
-    fn draw_wardrobe(&mut self, ui: &mut Ui) {
+    /// The detail of the small pictures: the finest in which the wardrobe and these looks of the open tab fit in the window.
+    fn detail(&self, seen: impl Iterator<Item = usize>) -> usize {
+        let looks = self.looks();
+        let wardrobe = self.wardrobe.iter().flatten().filter(|_| !self.hides_wardrobe);
+        self.small.detail(wardrobe.chain(seen.filter_map(|at| looks.get(at).copied())))
+    }
+
+    fn draw_wardrobe(&mut self, ui: &mut Ui, detail: usize) {
         if self.hides_wardrobe {
             return;
         }
@@ -808,8 +834,8 @@ impl LookOrganizer {
                     for column in 0..COLUMNS {
                         let at = column * PLACES_IN_COLUMN + line;
                         let (place, look) = (at as u32 + 1, self.wardrobe[at].as_ref());
-                        let (seen, can_keep) = (look.map(|look| (look, self.small.of(look))), can_save && Self::has_place(place));
-                        let state = seen.as_ref().map(|(look, seen)| (look.figure.clone(), matches!(seen, Seen::Missing), matches!(seen, Seen::Here(_))));
+                        let (seen, can_keep) = (look.map(|look| (look, self.small.of(look, detail))), can_save && Self::has_place(place));
+                        let state = seen.as_ref().map(|(look, seen)| (look.figure.clone(), seen.step()));
                         let hand = self.mouse.hand(Place::Wardrobe(place));
                         let canvas = ui.canvas(61, 46, |draw| {
                             draw.layer((place, state, hand.on(FACE + place)), |draw| draw_place(draw, place, seen.as_ref(), hand));
@@ -907,6 +933,10 @@ impl Events for LookOrganizer {
         }
         self.small.answered(reply);
         self.ask_pictures();
+        if !self.is_drawing {
+            self.is_drawing = true;
+            self.draw_pictures();
+        }
     }
 
     fn featured_looks(&mut self, featured: &FeaturedLooks) {
