@@ -339,3 +339,21 @@ fn a_look_is_only_kept_where_the_club_of_the_player_lets_it() {
     };
     assert_eq!([Club::None, Club::Club, Club::Vip].map(|club| (keeps(club, 1), keeps(club, 6))), [(false, false), (true, false), (true, true)]);
 }
+
+#[test]
+fn a_colour_chosen_without_a_garment_is_for_the_next_one() {
+    let mut last = LastInks::from([("ha".to_owned(), vec![61, 73])]);
+    crate::inks::choose(&mut last, LookPart::Hat, &[92]);
+    let inks = Inks { last: last["ha"].clone(), usual: 1 };
+    assert_eq!(crate::shelf::painted(LookPart::Hat, 1006, 2, None, &inks).colors, [92, 73]);
+}
+
+#[test]
+fn without_the_bar_of_filters_there_is_one_more_row() {
+    let groups = [(Group::Rare, (1..=36).map(|number| hat(number, Kind::Rare, false)).collect())];
+    let shelf = |height| Shelf::new(&groups, true, false).seen(height);
+    assert!(!shelf(shelf::HEIGHT).sees(3 * 50 + shelf::TITLE, 4 * 50 + shelf::TITLE));
+    assert!(shelf(shelf::HEIGHT + shelf::LIFT).sees(3 * 50 + shelf::TITLE, 4 * 50 + shelf::TITLE));
+    let lift = |has_filters, search: Option<String>| LookOrganizer { has_filters, search, ..LookOrganizer::default() }.lift();
+    assert_eq!([lift(false, None), lift(true, None), lift(false, Some(String::new()))], [shelf::LIFT, 0, 0]);
+}

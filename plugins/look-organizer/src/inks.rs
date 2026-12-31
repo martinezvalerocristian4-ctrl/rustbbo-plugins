@@ -8,10 +8,15 @@ pub type LastInks = BTreeMap<String, Vec<u32>>;
 
 pub fn remember(last: &mut LastInks, look: &Look) {
     for garment in look.garments() {
-        let kept = last.entry(garment.part.code().to_owned()).or_default();
-        kept.resize(kept.len().max(garment.colors.len()), 0);
-        kept[..garment.colors.len()].copy_from_slice(&garment.colors);
+        choose(last, garment.part, &garment.colors);
     }
+}
+
+/// These are now the first of the last colours of a part. The others stay.
+pub fn choose(last: &mut LastInks, part: LookPart, colors: &[u32]) {
+    let kept = last.entry(part.code().to_owned()).or_default();
+    kept.resize(kept.len().max(colors.len()), 0);
+    kept[..colors.len()].copy_from_slice(colors);
 }
 
 /// The colours for what the garment that is worn does not say: the last ones of its part, or the usual one.

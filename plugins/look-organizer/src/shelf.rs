@@ -14,6 +14,8 @@ const PITCH: i32 = 54;
 const AIR: i32 = 4;
 const WIDTH: i32 = 350;
 pub const HEIGHT: i32 = 200;
+/// The height of the bar of filters, which is of the clothes when it is not seen.
+pub const LIFT: i32 = 27;
 pub const TITLE: i32 = 21;
 const SHORTEST_THUMB: i32 = 30;
 /// How much is seen of what the player does not have.

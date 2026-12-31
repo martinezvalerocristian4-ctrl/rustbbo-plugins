@@ -53,8 +53,9 @@ const MOST_ROWS: i32 = 4;
 pub const LETTERS: usize = 17;
 /// How many letters go in each line of a note over the clothes.
 const NOTE_LETTERS: usize = 46;
-/// How many go in one of the box with the whole name.
-const WHOLE_LETTERS: usize = 36;
+/// How many go in a line of a tip, and how wide it can be.
+const TIP_LETTERS: usize = 36;
+const TIP: i32 = 250;
 const MENU_ID: u32 = 10;
 const SEARCH: u32 = 12;
 /// The box that shows the clothes the player does not have.
@@ -388,39 +389,35 @@ pub fn draw_label(draw: &mut Sketch, (left, above): (i32, i32), name: &str, kind
     draw.rect((left, above), (129, 48)).opacity(0).id(1);
 }
 
-/// The whole name, over everything, while the pointer is on the label.
-pub fn draw_whole(draw: &mut Sketch, name: &str) {
-    let lines = in_lines(name, WHOLE_LETTERS);
-    let height = 8 + lines.len() as i32 * 15;
-    draw.rect((0, 38 - height), (250, height as u32)).color(Color::WHITE).border(Color::BLACK).round(4);
-    for (at, line) in (0..).zip(&lines) {
-        draw.text(line, (7, 41 - height + at * 15)).bold();
-    }
+/// About how wide a line is, because a canvas does not say it.
+fn width_of(line: &str) -> i32 {
+    line.chars()
+        .map(|letter| match letter {
+            'i' | 'j' | 'l' | 'I' | '.' | ',' | '\'' | ':' | ' ' | '(' | ')' => 3,
+            'f' | 'r' | 't' | '-' => 4,
+            'm' | 'w' | 'M' | 'W' => 10,
+            letter if letter.is_uppercase() => 8,
+            _ => 7,
+        })
+        .sum()
 }
 
-const UNDO: [&str; 12] = [
-    "...#........",
-    "..##........",
-    ".########...",
-    "##########..",
-    ".####...###.",
-    "..##.....##.",
-    "...#......##",
-    "..........##",
-    ".........##.",
-    "........###.",
-    "..#######...",
-    "..######....",
-];
+/// Some words over everything, like the tips of the client, beside what the pointer is on: over it or under it.
+pub fn draw_tip(draw: &mut Sketch, words: &str, is_over: bool) {
+    let lines = in_lines(words, TIP_LETTERS);
+    let height = 7 + lines.len() as i32 * 15;
+    let width = (lines.iter().map(|line| width_of(line)).max().unwrap_or_default() + 14).min(TIP);
+    let top = if is_over { 38 - height } else { 0 };
+    draw.rect((TIP - width, top), (width as u32, height as u32)).color(Color::of(0x333331)).round(5);
+    for (at, line) in (0..).zip(&lines) {
+        draw.text(line, (TIP - width / 2, top + 11 + at * 15)).centred().color(Color::WHITE);
+    }
+}
 
 /// The button that takes off everything that was tried on.
 pub fn draw_reset(draw: &mut Sketch, (left, top): (i32, i32), hand: Hand) {
     button(draw, (left, top), (28, 26), RESET, hand.on(RESET));
-    for (y, line) in (0..).zip(UNDO) {
-        for (x, _) in (0..).zip(line.chars()).filter(|(_, dot)| *dot == '#') {
-            draw.rect((left + 8 + x, top + 6 + y), (1, 1)).color(Color::of(0x222222)).id(RESET);
-        }
-    }
+    draw.image(image!("back.png"), (left + 4, top + 3)).id(RESET);
 }
 
 /// The arrows of a place of the wardrobe, beside its look: one keeps there what is worn and the other puts it on.

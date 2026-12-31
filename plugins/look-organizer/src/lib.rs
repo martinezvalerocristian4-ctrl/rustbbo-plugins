@@ -21,7 +21,7 @@ mod standing;
 #[cfg(test)]
 mod tests;
 
-use board::{AGES, COLUMNS, Click, FACE, FIGURE, FIRSTS, Menu, PLACES, PLACES_IN_COLUMN, Paper, draw_arrows, draw_band, draw_grip, draw_label, draw_menu, draw_reset, draw_save, draw_turn, draw_whole};
+use board::{AGES, COLUMNS, Click, FACE, FIGURE, FIRSTS, Menu, PLACES, PLACES_IN_COLUMN, Paper, draw_arrows, draw_band, draw_grip, draw_label, draw_menu, draw_reset, draw_save, draw_tip, draw_turn};
 use catalog::{Catalog, Group, Kind};
 use changes::Changes;
 use order::{Age, Filter, First, Hat, grouped};
@@ -95,7 +95,7 @@ macro_rules! heights {
         $(#[view($file)]
         struct $name;)*
 
-        fn view_board(ui: &mut Ui, rows: i32, fill: impl FnOnce(&mut Board)) {
+        fn view_board(ui: &mut Ui, rows: (i32, bool), fill: impl FnOnce(&mut Board)) {
             match rows {
                 $($rows => ui.view(|$name { me, paper, shelf, search, colors, label, reset, menu, whole, tip, hint }: &mut $name| {
                     fill(&mut Board { me, paper, shelf, search, colors, label, reset, menu, whole, tip, hint });
@@ -106,11 +106,16 @@ macro_rules! heights {
 }
 
 heights! {
-    1 => Board1 "board-1.html",
-    2 => Board2 "board-2.html",
-    3 => Board3 "board-3.html",
-    4 => Board4 "board-4.html",
-    _ => Board0 "board-0.html"
+    (1, false) => Board1 "board-1.html",
+    (2, false) => Board2 "board-2.html",
+    (3, false) => Board3 "board-3.html",
+    (4, false) => Board4 "board-4.html",
+    (_, false) => Board0 "board-0.html",
+    (1, true) => FullBoard1 "board-1-full.html",
+    (2, true) => FullBoard2 "board-2-full.html",
+    (3, true) => FullBoard3 "board-3-full.html",
+    (4, true) => FullBoard4 "board-4-full.html",
+    (_, true) => FullBoard0 "board-0-full.html"
 }
 
 fn draw_place(draw: &mut Sketch, place: u32, seen: Option<&(&Look, Seen<'_>)>, hand: Hand) {
@@ -400,6 +405,11 @@ impl LookOrganizer {
     }
 
     /// Whether the window can be made taller, or lower again.
+    /// How much higher the clothes start when nothing is seen over them: neither the bar of filters nor the box to search.
+    fn lift(&self) -> i32 {
+        if self.has_filters || self.search.is_some() { 0 } else { shelf::LIFT }
+    }
+
     fn can_stretch(&self, shelf: &Shelf) -> bool {
         self.rows > 0 || shelf.farthest() > 0
     }
@@ -446,7 +456,7 @@ impl LookOrganizer {
         // A click in what is drawn before it can have changed what is seen.
         self.sort();
         let groups = self.sorted.take().unwrap_or_default();
-        let shelf = self.shelf_of(&groups).seen(shelf::HEIGHT + self.extra());
+        let shelf = self.shelf_of(&groups).seen(shelf::HEIGHT + self.lift() + self.extra());
         let (worn, inks) = (self.look.garment(part), self.inks());
         self.scroll = shelf.row_at(self.scroll);
         let hand = self.mouse.hand(Place::Shelf);
@@ -604,7 +614,10 @@ impl LookOrganizer {
         let part = self.part();
         let worn = self.look.garment(part);
         let areas = worn.as_ref().and_then(|worn| self.choices.iter().find(|choice| choice.number == worn.number)).map_or(0, |choice| choice.colors);
-        let chosen = worn.map(|worn| painted(part, worn.number, areas, Some(&worn), &self.inks()).colors).unwrap_or_default();
+        let inks = self.inks();
+        let chosen = worn.map(|worn| painted(part, worn.number, areas, Some(&worn), &inks).colors).filter(|colors| !colors.is_empty());
+        // Without anything to paint, the colour is for the next garment.
+        let (is_for_the_next, chosen) = (chosen.is_none(), chosen.unwrap_or_else(|| vec![inks.get(0)]));
         let palette = Palette { colors: &self.colors, chosen: &chosen, line: self.line_of_colors };
         let Some(touch) = board.colors.draw(|draw| palette.draw(draw)).follow_wheel().touched() else { return };
         if let Gesture::Wheel(steps) = touch.gesture {
@@ -616,7 +629,11 @@ impl LookOrganizer {
         } else if let Some(step) = touch.clicked().and_then(palette::step) {
             self.line_of_colors = (self.line_of_colors + step).clamp(0, palette.last_line());
         } else if let Some(colors) = touch.clicked().and_then(|id| palette.painted(id)) {
-            self.look.recolor(part, &colors);
+            if is_for_the_next {
+                inks::choose(&mut self.last_inks, part, &colors);
+            } else {
+                self.look.recolor(part, &colors);
+            }
         }
     }
 
@@ -645,7 +662,7 @@ impl LookOrganizer {
 
     fn draw_paper(&mut self, board: &mut Board) {
         let can_save = self.can_save();
-        let can_stretch = self.can_stretch(&self.shelf_of(self.sorted.as_deref().unwrap_or_default()));
+        let can_stretch = self.can_stretch(&self.shelf_of(self.sorted.as_deref().unwrap_or_default()).seen(shelf::HEIGHT + self.lift()));
         let paper = Paper {
             can_stretch,
             page: self.page,
@@ -666,7 +683,7 @@ impl LookOrganizer {
         let is_on_missing = self.mouse.hand(Place::Paper).on(board::MISSING) != Feel::Still;
         board.hint.show(is_on_missing);
         if is_on_missing {
-            board.hint.draw(|draw| draw_whole(draw, &Hotel.translate("Show clothes you do not have")));
+            board.hint.draw(|draw| draw_tip(draw, &Hotel.translate("Clothes you do not have"), false));
         }
         let Some(touch) = touch else { return };
         if let Some(rows) = board::rows_of(&touch, 0) {
@@ -684,14 +701,14 @@ impl LookOrganizer {
             let touch = board.label.draw(|draw| draw.layer((&name, &kind), |draw| draw_label(draw, (0, 0), &name, &kind))).follow_pointer().touched();
             self.mouse.follow(Place::Label, touch.as_ref());
             if self.mouse.is_at(Place::Label) {
-                board.whole.draw(|draw| draw.layer(&name, |draw| draw_whole(draw, &name)));
+                board.whole.draw(|draw| draw.layer(&name, |draw| draw_tip(draw, &name, true)));
             }
         }
         let hand = self.mouse.hand(Place::Reset);
         let touch = board.reset.draw(|draw| draw.layer(hand, |draw| draw_reset(draw, (0, 0), hand))).follow_pointer().touched();
         self.mouse.follow(Place::Reset, touch.as_ref());
         if self.mouse.is_at(Place::Reset) {
-            board.tip.draw(|draw| draw_whole(draw, &Hotel.translate("Go back to the clothes you wear")));
+            board.tip.draw(|draw| draw_tip(draw, &Hotel.translate("Go back to the clothes you wear"), false));
         }
         board.whole.show(has_words && self.mouse.is_at(Place::Label));
         board.tip.show(self.mouse.is_at(Place::Reset));
@@ -720,7 +737,7 @@ impl LookOrganizer {
             }
             Click::Reset => self.reset(),
             Click::Buy => Page::Catalog.open(),
-            Click::Menu(menu) => self.menu = Some(menu).filter(|_| was_open != Some(menu)),
+            Click::Menu(menu) => self.menu = (was_open != Some(menu)).then_some(menu),
             Click::Filter(filter) => (self.filter, self.scroll, self.sorted) = (filter, 0, None),
             Click::Search => {
                 self.search = if self.search.is_some() { None } else { Some(String::new()) };
@@ -766,7 +783,7 @@ impl LookOrganizer {
                 self.draw_extra(ui, extra);
                 return self.draw_wardrobe(ui);
             }
-            view_board(ui, self.rows, |board| {
+            view_board(ui, (self.rows, self.lift() > 0), |board| {
                 self.draw_search(board);
                 self.sort();
                 self.draw_paper(board);
