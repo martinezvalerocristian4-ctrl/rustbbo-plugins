@@ -12,7 +12,7 @@ fn numbers(groups: &[(Group, Vec<Hat>)]) -> Vec<Vec<u32>> {
 }
 
 #[test]
-fn a_favourite_goes_where_the_player_wants() {
+fn the_favourites_of_every_kind_go_on_top() {
     let hats = [
         hat(1, Kind::Normal, true),
         hat(2, Kind::Nft, false),
@@ -23,28 +23,22 @@ fn a_favourite_goes_where_the_player_wants() {
         hat(1024, Kind::Club, false),
         hat(7, Kind::Nft, true),
     ];
-    let of = |filter, first, age| numbers(&grouped(&hats, filter, first, age, Favourites::Category));
-    let bought = of(Filter::All, First::Bought, Age::Newest);
-    assert_eq!(bought, [vec![7, 3, 2], vec![5, 6, 4], vec![1024], vec![1]]);
-    assert_eq!(of(Filter::All, First::Normal, Age::Oldest), [vec![1], vec![1024], vec![7, 2, 3], vec![5, 4, 6]]);
+    let of = |filter, first, age| numbers(&grouped(&hats, filter, first, age));
+    assert_eq!(of(Filter::All, First::Bought, Age::Newest), [vec![7, 5, 1], vec![3, 2], vec![6, 4], vec![1024]]);
+    assert_eq!(of(Filter::All, First::Normal, Age::Oldest), [vec![1, 7, 5], vec![1024], vec![2, 3], vec![4, 6]]);
     assert_eq!(of(Filter::Favourites, First::Club, Age::Newest), [vec![1], vec![7], vec![5]]);
-    assert_eq!(of(Filter::Only(Group::Rare), First::Bought, Age::Newest), [vec![5, 6, 4]]);
-    let all = |first, favourites| numbers(&grouped(&hats, Filter::All, first, Age::Newest, favourites));
-    assert_eq!(all(First::Bought, Favourites::Mine), [vec![7, 5], vec![3, 2], vec![6, 4], vec![1024], vec![1]]);
-    assert_eq!(all(First::Normal, Favourites::Mine), [vec![1], vec![1024], vec![7, 5], vec![3, 2], vec![6, 4]]);
-    assert_eq!(all(First::Normal, Favourites::Everything), [vec![1, 7, 5], vec![1024], vec![3, 2], vec![6, 4]]);
-    let rares = grouped(&hats, Filter::Only(Group::Rare), First::Bought, Age::Newest, Favourites::Mine);
+    let rares = grouped(&hats, Filter::Only(Group::Rare), First::Bought, Age::Newest);
     assert_eq!(numbers(&rares), [vec![5, 6, 4]]);
 }
 
 #[test]
 fn without_sections_the_next_kind_goes_on_in_the_same_line() {
     let hats: Vec<Hat> = (1..=5).map(|number| hat(number, if number > 3 { Kind::Nft } else { Kind::Rare }, false)).collect();
-    let groups = grouped(&hats, Filter::All, First::Bought, Age::Newest, Favourites::Mine);
+    let groups = grouped(&hats, Filter::All, First::Bought, Age::Newest);
     let tall = |has_titles| Shelf::new(&groups, has_titles, false).farthest() + shelf::HEIGHT;
     assert_eq!((tall(false), tall(true)), (shelf::HEIGHT, shelf::HEIGHT));
     let many: Vec<Hat> = (1..=60).map(|number| hat(number, if number > 31 { Kind::Nft } else { Kind::Rare }, false)).collect();
-    let groups = grouped(&many, Filter::All, First::Bought, Age::Newest, Favourites::Mine);
+    let groups = grouped(&many, Filter::All, First::Bought, Age::Newest);
     assert_eq!(Shelf::new(&groups, false, false).farthest(), 10 * 50 - shelf::HEIGHT);
     assert_eq!(Shelf::new(&groups, true, false).farthest(), 11 * 50 + 2 * shelf::TITLE - shelf::HEIGHT);
 }
@@ -94,7 +88,7 @@ fn what_the_player_does_not_have_is_shown_only_when_asked() {
 fn what_the_player_does_not_have_goes_last_and_together() {
     let missing = |number, kind| Hat { is_mine: false, ..hat(number, kind, false) };
     let hats = [missing(8, Kind::Nft), hat(1, Kind::Normal, false), missing(9, Kind::Rare), hat(2, Kind::Nft, false)];
-    let of = |filter| numbers(&grouped(&hats, filter, First::Bought, Age::Newest, Favourites::Everything));
+    let of = |filter| numbers(&grouped(&hats, filter, First::Bought, Age::Newest));
     assert_eq!(of(Filter::All), [vec![2], vec![1], vec![9, 8]]);
     assert_eq!(of(Filter::Only(Group::Nft)), [vec![2], vec![8]]);
 }
@@ -236,7 +230,7 @@ fn a_look_is_kept_in_every_place_of_the_wardrobe() {
 fn the_favourites_that_go_together_follow_the_order_of_the_groups() {
     let hats = [hat(1, Kind::Nft, true), hat(9, Kind::Normal, true), hat(5, Kind::Rare, true), hat(3, Kind::Nft, true), hat(7, Kind::Rare, false)];
     let together = |first, age| -> Vec<u32> {
-        let groups = grouped(&hats, Filter::All, first, age, Favourites::Everything);
+        let groups = grouped(&hats, Filter::All, first, age);
         groups[0].1.iter().map(|hat| hat.number).collect()
     };
     assert_eq!(together(First::Bought, Age::Newest), [3, 1, 5, 9]);

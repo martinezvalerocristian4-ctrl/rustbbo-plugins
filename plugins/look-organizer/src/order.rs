@@ -17,30 +17,6 @@ pub enum Age {
     Oldest,
 }
 
-/// Where the favourites go.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Choice)]
-pub enum Favourites {
-    /// The bought ones before everything that is bought, and those of the club and the normal ones before the others like them.
-    #[default]
-    #[label("On top of mine")]
-    Mine,
-    #[label("On top of their category")]
-    Category,
-    #[label("On top of everything")]
-    Everything,
-}
-
-impl Favourites {
-    /// Whether the favourites of this group leave it to go together before the others.
-    fn lifts(self, group: Group) -> bool {
-        match self {
-            Favourites::Mine => BOUGHT.contains(&group),
-            Favourites::Category => false,
-            Favourites::Everything => true,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Filter {
     #[default]
@@ -74,8 +50,8 @@ impl First {
     }
 }
 
-/// The clothes of each group that has any. The favourites that stay in their own group go before the others of it.
-pub fn grouped(hats: &[Hat], filter: Filter, first: First, age: Age, favourites: Favourites) -> Vec<(Group, Vec<Hat>)> {
+/// The clothes of each group that has any. With all of them in sight, the favourites go together on top; in the other lists, before the others of their group.
+pub fn grouped(hats: &[Hat], filter: Filter, first: First, age: Age) -> Vec<(Group, Vec<Hat>)> {
     let is_seen = |hat: &&Hat| match filter {
         Filter::All => true,
         Filter::Favourites => hat.is_favourite,
@@ -83,7 +59,7 @@ pub fn grouped(hats: &[Hat], filter: Filter, first: First, age: Age, favourites:
     };
     let place = |hat: &Hat| match hat.kind.group() {
         _ if !hat.is_mine => Group::Missing,
-        group if filter == Filter::All && hat.is_favourite && favourites.lifts(group) => Group::Favourite,
+        _ if filter == Filter::All && hat.is_favourite => Group::Favourite,
         group => group,
     };
     let order = first.groups();
@@ -94,9 +70,6 @@ pub fn grouped(hats: &[Hat], filter: Filter, first: First, age: Age, favourites:
         found.sort_by_key(|hat| (!hat.is_favourite, turn(hat), if age == Age::Newest { u32::MAX - hat.number } else { hat.number }));
         (group, found)
     };
-    let mut groups = order.clone();
-    let top = groups.iter().position(|group| favourites.lifts(*group)).unwrap_or_default();
-    groups.insert(top, Group::Favourite);
-    groups.push(Group::Missing);
+    let groups = [&[Group::Favourite][..], &order, &[Group::Missing]].concat();
     groups.into_iter().map(of).filter(|(_, found)| !found.is_empty()).collect()
 }

@@ -24,7 +24,7 @@ mod tests;
 use board::{AGES, COLUMNS, Click, FACE, FIGURE, FIRSTS, Menu, PLACES, PLACES_IN_COLUMN, Paper, draw_arrows, draw_band, draw_grip, draw_label, draw_menu, draw_reset, draw_save, draw_turn, draw_whole};
 use catalog::{Catalog, Group, Kind};
 use changes::Changes;
-use order::{Age, Favourites, Filter, First, Hat, grouped};
+use order::{Age, Filter, First, Hat, grouped};
 use palette::Palette;
 use extras::{EXTRAS, Extra, Icon, Life, Span};
 use inks::{Inks, LastInks};
@@ -132,7 +132,6 @@ struct LookOrganizer {
     #[default(true)]
     has_filters: bool,
     shows_missing: bool,
-    place_of_favourites: Favourites,
     first: First,
     age: Age,
     favourites: BTreeSet<u32>,
@@ -409,7 +408,7 @@ impl LookOrganizer {
             });
         }
         let filter = if is_searching { Filter::All } else { self.filter };
-        self.sorted = Some(grouped(&garments, filter, self.first, self.age, self.place_of_favourites));
+        self.sorted = Some(grouped(&garments, filter, self.first, self.age));
     }
 
     fn draw_search(&mut self, board: &mut Board) {
@@ -962,9 +961,6 @@ impl LookOrganizer {
     fn options(&mut self, ui: &mut Ui) {
         ui.toggle("Separate by categories", &mut self.has_sections)
             .help("Without it, the clothes follow one another and only their marks tell them apart");
-        if ui.radio("Where the favourites go", &mut self.place_of_favourites).changed() {
-            (self.scroll, self.sorted) = (0, None);
-        }
         let had_filters = self.has_filters;
         ui.toggle("Show the bar of All, Favourites and the others", &mut self.has_filters).help("Without it, all the clothes are always seen. First and Order stay");
         if self.has_filters != had_filters {
