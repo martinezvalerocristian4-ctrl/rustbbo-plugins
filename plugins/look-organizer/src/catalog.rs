@@ -80,22 +80,9 @@ impl Group {
 #[derive(Debug, Default)]
 pub struct Catalog(BTreeMap<u32, (Option<Kind>, String)>);
 
-/// A list with fewer clothes did not come whole.
-const FEWEST: usize = 1500;
-
 impl Catalog {
     pub fn load() -> Self {
         Self(HATS.lines().filter_map(entry).collect())
-    }
-
-    /// Adds a newer list, which wins over what is here. It says whether it was a good one.
-    pub fn renew(&mut self, list: &str) -> bool {
-        let newer: BTreeMap<_, _> = list.lines().filter_map(entry).collect();
-        let is_good = newer.len() >= FEWEST;
-        if is_good {
-            self.0.extend(newer);
-        }
-        is_good
     }
 
     pub fn kind(&self, choice: &GarmentChoice) -> Kind {

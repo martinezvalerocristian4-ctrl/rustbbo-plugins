@@ -16,14 +16,14 @@ A window to change your look, like the one of the client, with your clothes in o
 - When you change to a garment without colours and back, your colours come back.
 - Nothing changes in the hotel until you press Save changes.
 - The hotel tells the claimed clothes only when you enter. If you install it inside of the hotel, an alert asks you to enter again, once.
-- Clothes you do not have can only be tried on. The button to save is off while you wear one.
+- Clothes you do not have, and clothes or colours of HC without it, can only be tried on. The button to save is off while you wear
+  one, and it says why.
 
 ## Where its data comes from
 
 - **The kind of a garment.** `data/hats.txt` has, for each garment that is sold, its number, its kind and the code of its furni.
-  It comes from the public list of furni of Habbo. Once a day the plugin asks for a newer one, only text, to
-  [habbo-clothes-list](https://github.com/martinezvalerocristian4-ctrl/habbo-clothes-list), where a GitHub Action writes it every
-  night. Without an answer it goes on with the last one it had.
+  It comes from the public list of furni of Habbo and goes inside the plugin. A garment newer than it is shown as Claimed until the
+  next version.
 - **Where the avatar stands.** `data/boxes.bin` has the box of each garment in its eight directions, measured from the clothes of
   Habbo. It only centres the avatar. A garment that is not there is worn just the same.
 - **The small looks** are asked to the imaging of Habbo, with the look and nothing else.

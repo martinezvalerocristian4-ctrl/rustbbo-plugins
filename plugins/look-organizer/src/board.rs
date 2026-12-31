@@ -4,7 +4,7 @@ use crate::mouse::{Feel, Hand};
 use crate::order::{Age, Filter, First};
 use crate::parts::PAGES;
 use crate::shelf::SIDE;
-use crate::{Group, Hotel};
+use crate::{Group, Hotel, Lack};
 
 const BLUE: u32 = 0x377998;
 const GREY: u32 = 0x777777;
@@ -127,8 +127,8 @@ pub struct Paper {
     pub shows_missing: bool,
     pub first: First,
     pub age: Age,
-    /// Whether everything that is worn can be kept.
-    pub can_save: bool,
+    /// Why what is worn can't be kept, if it is so.
+    pub lack: Option<Lack>,
     pub note: Option<&'static str>,
     pub hand: Hand,
     /// How much higher than the original it is.
@@ -170,13 +170,13 @@ pub fn draw_turn(draw: &mut Sketch, (x, y): (i32, i32), hand: Hand) {
     draw.rect((x, y), (46, 30)).opacity(0).id(TURN);
 }
 
-pub fn draw_save(draw: &mut Sketch, (x, y): (i32, i32), can_save: bool, hand: Hand) {
-    if can_save {
+pub fn draw_save(draw: &mut Sketch, (x, y): (i32, i32), lack: Option<Lack>, hand: Hand) {
+    if let Some(lack) = lack {
+        draw.rect((x, y), (129, 27)).color(Color::of(0xD8D6CF)).border(Color::of(0xA5A39C)).round(4);
+        draw.text(Hotel.translate(lack.reads()), (x + 64, y + 12)).bold().centred().color(Color::of(0x9A9890));
+    } else {
         button(draw, (x, y), (129, 27), SAVE, hand.on(SAVE));
         draw.text(Hotel.translate("Save changes"), (x + 64, y + 12)).bold().centred().id(SAVE);
-    } else {
-        draw.rect((x, y), (129, 27)).color(Color::of(0xD8D6CF)).border(Color::of(0xA5A39C)).round(4);
-        draw.text(Hotel.translate("Some is not yours"), (x + 64, y + 12)).bold().centred().color(Color::of(0x9A9890));
     }
 }
 
@@ -204,7 +204,7 @@ impl Paper {
         if self.can_stretch {
             draw_grip(draw, SHELF_END + self.taller);
         }
-        draw_save(draw, (358, 344 + self.taller), self.can_save, self.hand);
+        draw_save(draw, (358, 344 + self.taller), self.lack, self.hand);
         if let Some(note) = self.note {
             for (at, line) in (0..).zip(in_lines(&Hotel.translate(note), NOTE_LETTERS)) {
                 draw.text(line, (163, 130 + at * 18)).bold().centred().color(Color::of(0x9A4A00));

@@ -7,11 +7,11 @@ mod bar;
 mod board;
 mod catalog;
 mod changes;
+mod club;
 mod extras;
 mod inks;
 mod mouse;
 mod names;
-mod newest;
 mod order;
 mod palette;
 mod parts;
@@ -24,6 +24,7 @@ mod tests;
 use board::{AGES, COLUMNS, Click, FACE, FIGURE, FIRSTS, Menu, PLACES, PLACES_IN_COLUMN, Paper, draw_arrows, draw_band, draw_grip, draw_label, draw_menu, draw_reset, draw_save, draw_tip, draw_turn};
 use catalog::{Catalog, Group, Kind};
 use changes::Changes;
+use club::ClubNeeds;
 use order::{Age, Filter, First, Hat, grouped};
 use palette::Palette;
 use extras::{EXTRAS, Extra, Icon, Life, Span};
@@ -130,6 +131,22 @@ fn draw_place(draw: &mut Sketch, place: u32, seen: Option<&(&Look, Seen<'_>)>, h
     draw.rect((FIGURE, 0), (30, 46)).opacity(0).id(FACE + place);
 }
 
+/// Why something that is tried on can't be saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Lack {
+    Garment,
+    Club,
+}
+
+impl Lack {
+    fn reads(self) -> &'static str {
+        match self {
+            Lack::Garment => "Some is not yours",
+            Lack::Club => "You need HC",
+        }
+    }
+}
+
 #[plugin]
 struct LookOrganizer {
     #[default(true)]
@@ -145,10 +162,6 @@ struct LookOrganizer {
     owned: Option<Vec<u32>>,
     /// How long each effect of the player lasts.
     spans: BTreeMap<u32, Span>,
-    /// When the newest list of clothes came, in seconds, and whether it was asked for since the client opened.
-    list_came: i64,
-    #[skip]
-    asked_list: bool,
     /// The last colours of each part of the look.
     last_inks: LastInks,
     #[skip]
@@ -194,6 +207,8 @@ struct LookOrganizer {
     /// What the player has tried on without having it.
     #[skip]
     borrowed: BTreeSet<u32>,
+    #[skip]
+    club_needs: ClubNeeds,
     /// The rows that the window has over those of the original. It is not saved, so it always opens as low as that one.
     #[skip]
     rows: i32,
@@ -243,9 +258,6 @@ impl LookOrganizer {
         (self.extra, self.collectibles, self.collectible, self.effect) = (None, None, None, None);
         self.other = parts::usual_look(parts::other_gender(self.look.gender));
         self.catalog = Catalog::load();
-        if let Some(list) = newest::kept() {
-            self.catalog.renew(&list);
-        }
         (self.page, self.parts) = (HEAD, parts::FIRSTS.to_vec());
         self.show_part();
         (self.facing, self.words, self.search) = (0, None, None);
@@ -380,13 +392,31 @@ impl LookOrganizer {
         self.choices.iter().map(hat).filter(|hat| hat.is_mine || self.shows_missing).collect()
     }
 
+    /// Whether it was tried on without being of the player.
     fn is_missing(&self, number: u32) -> bool {
-        self.borrowed.contains(&number) && !self.owned.iter().flatten().any(|owned| *owned == number)
+        self.borrowed.contains(&number) && !self.known_to_be_mine().contains(&number)
     }
 
-    /// Whether the player has everything that the avatar wears here.
+    /// Why the hotel would not keep what the avatar wears here, if it is so.
+    fn lack(&self) -> Option<Lack> {
+        if self.tried_collectible().is_some() {
+            return None;
+        }
+        let garments = self.look.garments();
+        if garments.iter().any(|worn| self.is_missing(worn.number)) {
+            return Some(Lack::Garment);
+        }
+        if club::is_member() {
+            return None;
+        }
+        // What the player already wears outside of here is not a change of this window.
+        let now = Me.user().map(|me| me.look);
+        let is_worn = |worn: &Garment| now.as_ref().is_some_and(|now| now.garment(worn.part).as_ref() == Some(worn));
+        garments.iter().any(|worn| !is_worn(worn) && self.club_needs.has(worn, self.look.gender)).then_some(Lack::Club)
+    }
+
     fn can_save(&self) -> bool {
-        self.tried_collectible().is_some() || !self.look.garments().iter().any(|worn| self.is_missing(worn.number))
+        self.lack().is_none()
     }
 
     /// Changes only what the player changed here of what they wear now, which may be another look since the window was opened.
@@ -601,12 +631,12 @@ impl LookOrganizer {
         ui.canvas(133, above as u32, |draw| draw.layer((), |_| {}));
         ui.avatar(&self.look).large().facing(FACINGS[facing]).effect(chosen.unwrap_or_default());
         let top = above + 2 * GAP + DRESSED * 2;
-        let (hand, can_save, extra_rows) = (self.mouse.hand(Place::Below), self.can_save(), self.extra());
+        let (hand, lack, extra_rows) = (self.mouse.hand(Place::Below), self.lack(), self.extra());
         let own = effects.iter().find(|own| Some(own.effect.number) == chosen).filter(|_| extra == Extra::Effects);
         let life = own.map(|own| (self.life(own), if own.effect.name == own.effect.number.to_string() { "" } else { own.effect.name.as_str() }));
         let words = self.worn_words();
         let canvas = ui.canvas(133, (board::HEIGHT + extra_rows - top) as u32, |draw| {
-            draw.layer((hand, can_save, extra_rows, top, life, &words), |draw| {
+            draw.layer((hand, lack, extra_rows, top, life, &words), |draw| {
                 draw_turn(draw, (42, TURNED - top), hand);
                 draw_reset(draw, (101, 260 - top), hand);
                 match (life, &words) {
@@ -614,7 +644,7 @@ impl LookOrganizer {
                     (None, Some((name, kind))) => draw_label(draw, (2, 292 - top), name, kind),
                     _ => {}
                 }
-                draw_save(draw, (2, 344 + extra_rows - top), can_save, hand);
+                draw_save(draw, (2, 344 + extra_rows - top), lack, hand);
             });
         });
         let canvas = if hand.on(board::RESET) == Feel::Still { canvas } else { canvas.tip(Hotel.translate("Go back to the clothes you wear")) };
@@ -676,7 +706,7 @@ impl LookOrganizer {
     }
 
     fn draw_paper(&mut self, board: &mut Board) {
-        let can_save = self.can_save();
+        let lack = self.lack();
         let can_stretch = self.can_stretch(&self.shelf_of(self.sorted.as_deref().unwrap_or_default()).seen(shelf::HEIGHT + self.lift()));
         let paper = Paper {
             can_stretch,
@@ -688,7 +718,7 @@ impl LookOrganizer {
             shows_missing: self.shows_missing,
             first: self.first,
             age: self.age,
-            can_save,
+            lack,
             taller: self.extra(),
             hand: self.mouse.hand(Place::Paper),
             note: (self.owned.is_none() && self.sorted.as_ref().is_some_and(Vec::is_empty) && !self.is_searching()).then_some(ENTER_AGAIN),
@@ -919,18 +949,9 @@ impl Events for LookOrganizer {
             self.sorted = None;
         }
         self.ask_pictures();
-        self.asked_list = self.asked_list || newest::ask(self.list_came);
     }
 
     fn web_reply(&mut self, reply: &WebReply) {
-        if let Some(list) = newest::answered(reply)
-            && self.catalog.renew(list)
-        {
-            newest::keep(list);
-            (self.list_came, self.asked_list) = (Clock.seconds(), false);
-            self.names.clear();
-            (self.sorted, self.words) = (None, None);
-        }
         self.small.answered(reply);
         self.ask_pictures();
         if !self.is_drawing {

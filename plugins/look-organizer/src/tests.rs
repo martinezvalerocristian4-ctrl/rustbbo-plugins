@@ -54,6 +54,7 @@ fn the_catalog_knows_every_line_of_its_file() {
 
 fn client(plugin: LookOrganizer) -> Client<LookOrganizer> {
     let mut client = Client::with(plugin);
+    client.is_in_the_club(Club::Vip);
     let choice = |number, is_sold| GarmentChoice { number, colors: 1, needs_club: false, is_sold };
     let gender = Me.user().map_or(Gender::Male, |me| me.look.gender);
     client.when(|| Looks.garments(LookPart::Hat, gender), vec![choice(1006, false), choice(5866, true), choice(6052, true)]);
@@ -250,38 +251,6 @@ fn a_garment_without_colours_does_not_forget_those_of_before() {
 }
 
 #[test]
-fn the_newest_list_of_clothes_is_kept_only_when_it_comes_whole() {
-    let kind = |client: &Client<LookOrganizer>, number| client.plugin().catalog.kind(&GarmentChoice { number, colors: 1, needs_club: false, is_sold: true });
-    let after = |list: String| {
-        let mut client = client(LookOrganizer::default());
-        client.when(|| Clock.seconds(), 1_800_000_000);
-        client.command("clothes");
-        client.happens(Wardrobe { looks: Vec::new() });
-        client.page_replies(newest::ADDRESS, WebReply { status: 200, body: list.into_bytes(), ..WebReply::default() });
-        // Opened again, it reads the list that was kept.
-        client.command("clothes");
-        client
-    };
-    let cut = after("99999 n clothing_nft_new".to_owned());
-    assert_eq!((kind(&cut, 99999), cut.plugin().list_came), (Kind::Redeemed, 0));
-    let whole = after((98000..=99999).map(|number| format!("{number} n clothing_nft_new\n")).collect());
-    assert_eq!((kind(&whole, 99999), kind(&whole, 6052)), (Kind::Nft, Kind::Rare));
-    assert!(whole.plugin().list_came > 0);
-}
-
-#[test]
-fn the_list_of_clothes_is_asked_for_once_a_day() {
-    let now = 1_800_000_000;
-    let asks = |hours: i64| {
-        let mut client = client(LookOrganizer { list_came: now - hours * 3600, ..LookOrganizer::default() });
-        client.when(|| Clock.seconds(), now);
-        client.happens(Wardrobe { looks: Vec::new() });
-        client.plugin().asked_list
-    };
-    assert_eq!([1, 23, 25].map(asks), [false, false, true]);
-}
-
-#[test]
 fn a_garment_never_steps_on_another() {
     let sized = |number, size| Hat { size, ..hat(number, Kind::Rare, false) };
     // One taller than its place makes its row taller, and one wider takes two columns.
@@ -356,4 +325,36 @@ fn without_the_bar_of_filters_there_is_one_more_row() {
     assert!(shelf(shelf::HEIGHT + shelf::LIFT).sees(3 * 50 + shelf::TITLE, 4 * 50 + shelf::TITLE));
     let lift = |has_filters, search: Option<String>| LookOrganizer { has_filters, search, ..LookOrganizer::default() }.lift();
     assert_eq!([lift(false, None), lift(true, None), lift(false, Some(String::new()))], [shelf::LIFT, 0, 0]);
+}
+
+#[test]
+fn what_is_shown_as_yours_can_be_saved_before_entering_again() {
+    let tries = |number| {
+        let choices = vec![GarmentChoice { number, colors: 1, needs_club: false, is_sold: true }];
+        let (look, borrowed) = (boy(&format!("{WORN}.ha-{number}-61")), [number].into());
+        let mut client = client(LookOrganizer { look, borrowed, choices, shows_missing: true, page: HEAD, parts: parts::FIRSTS.to_vec(), ..LookOrganizer::default() });
+        client.change_user("Me", |me| me.look = boy(WORN));
+        client.happens(Wardrobe { looks: vec![SavedLook { place: 3, look: boy("hd-180-1.ha-5866-61") }] });
+        (client.plugin().garments()[0].is_mine, client.plugin().can_save())
+    };
+    assert_eq!([5866, 6052].map(tries), [(true, true), (false, false)]);
+}
+
+#[test]
+fn what_needs_the_club_is_not_saved_without_it() {
+    let lack = |club, hat: &str, worn: &str| {
+        let mut client = client(LookOrganizer { look: boy(&format!("{WORN}.{hat}")), ..LookOrganizer::default() });
+        client.change_user("Me", |me| me.look = boy(&format!("{WORN}.{worn}")));
+        client.is_in_the_club(club);
+        let choice = |number, needs_club| GarmentChoice { number, colors: 1, needs_club, is_sold: false };
+        let color = |number, needs_club| GarmentColor { number, color: Color::WHITE, needs_club };
+        client.when(|| Looks.garments(LookPart::Hat, Gender::Male), vec![choice(1006, false), choice(1024, true)]);
+        client.when(|| Looks.colors(LookPart::Hat), vec![color(61, false), color(1320, true)]);
+        client.plugin().lack()
+    };
+    assert_eq!(lack(Club::None, "ha-1024-61", "ha-1006-61"), Some(Lack::Club), "a garment of the club");
+    assert_eq!(lack(Club::None, "ha-1006-1320", "ha-1006-61"), Some(Lack::Club), "a colour of the club");
+    assert_eq!(lack(Club::None, "ha-1006-61-1320", "ha-1006-61"), None, "a colour that the garment does not have");
+    assert_eq!(lack(Club::None, "ha-1024-61", "ha-1024-61"), None, "what they already wear");
+    assert_eq!(lack(Club::Club, "ha-1024-1320", "ha-1006-61"), None);
 }
