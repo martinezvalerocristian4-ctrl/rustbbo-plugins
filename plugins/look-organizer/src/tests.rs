@@ -368,3 +368,15 @@ fn three_lines_of_looks_fit_in_the_window() {
     assert_eq!([0, 21, 22, 28].map(|looks| extras::fit(looks, shelf::HEIGHT)), [true, true, false, false]);
     assert_eq!([shelf::HEIGHT, shelf::HEIGHT + 4 * shelf::SIDE].map(extras::whole_lines), [192, 390]);
 }
+
+#[test]
+fn a_garment_that_is_already_worn_does_not_stop_saving() {
+    let number = boy(WORN).garments()[0].number;
+    let can_save = |outside: &str| {
+        let plugin = LookOrganizer { look: boy(WORN), borrowed: [number].into(), owned: Some(vec![]), ..LookOrganizer::default() };
+        let mut client = client(plugin);
+        client.change_user("Me", |me| me.look = boy(outside));
+        client.plugin().can_save()
+    };
+    assert_eq!([WORN, "hd-99999-1"].map(can_save), [true, false]);
+}

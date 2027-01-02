@@ -144,9 +144,9 @@ pub fn draw_title(draw: &mut Sketch, extra: Extra, nothing: Option<&str>, hand: 
         draw.text(Hotel.translate("Get more"), (289, 19)).bold().centred().color(Color::WHITE).id(BUY);
     }
     draw.text(Hotel.text(title).unwrap_or_default(), (left, 8)).bold().size(19);
-    draw.text(Hotel.text(words).unwrap_or_default(), (20, 38));
+    draw.text(Hotel.text(words).unwrap_or_default(), (20, if nothing.is_some() { 32 } else { 38 }));
     if let Some(nothing) = nothing {
-        draw.text(Hotel.translate(nothing), (20, 48)).color(Color::of(0x666666));
+        draw.text(Hotel.translate(nothing), (20, 49)).color(Color::of(0x666666));
     }
 }
 

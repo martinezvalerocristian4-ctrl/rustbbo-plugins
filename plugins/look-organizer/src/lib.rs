@@ -229,7 +229,6 @@ impl LookOrganizer {
         self.changes.clear();
         (self.extra, self.collectibles, self.collectible, self.effect) = (None, None, None, None);
         self.other = parts::usual_look(parts::other_gender(self.look.gender));
-        self.ask_catalog();
         (self.page, self.parts) = (HEAD, parts::FIRSTS.to_vec());
         self.show_part();
         (self.facing, self.words, self.search) = (0, None, None);
@@ -360,7 +359,8 @@ impl LookOrganizer {
     }
 
     fn is_missing(&self, number: u32) -> bool {
-        self.borrowed.contains(&number) && !self.known_to_be_mine().contains(&number)
+        let is_worn = Me.user().is_some_and(|me| me.look.garments().iter().any(|worn| worn.number == number));
+        self.borrowed.contains(&number) && !is_worn && !self.known_to_be_mine().contains(&number)
     }
 
     fn lack(&self) -> Option<Lack> {
@@ -506,7 +506,8 @@ impl LookOrganizer {
             } else {
                 self.draw_looks(ui, extra);
             }
-            let top = shelf::HEIGHT + 75 + self.extra();
+            let tall = shelf::HEIGHT + self.extra();
+            let top = 75 + if extra == Extra::Effects { tall } else { extras::whole_lines(tall) };
             let is_whole = match extra {
                 Extra::Effects => extras::shelf_of_effects(effects.len(), shelf::HEIGHT).farthest() == 0,
                 _ => extras::fit(self.looks().len(), shelf::HEIGHT),
@@ -901,6 +902,7 @@ impl Events for LookOrganizer {
             return;
         }
         if self.begin() {
+            self.ask_catalog();
             window.cancel();
             Self::PANEL.open();
         }
@@ -964,6 +966,7 @@ impl LookOrganizer {
     #[command("ropa")]
     fn show(&mut self) {
         if self.begin() {
+            self.ask_catalog();
             Self::PANEL.open();
         } else {
             Chat.notice("Enter a room first");
